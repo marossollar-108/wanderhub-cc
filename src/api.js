@@ -8,10 +8,13 @@ export const profileGet = () => invoke('profile_get');
 export const stateLoad = () => invoke('state_load');
 export const stateSave = (state) => invoke('state_save', { state });
 export const foldersList = (base) => invoke('folders_list', { base });
+/** Spúšťače so značkou `# cc-launcher:` → [{ id, name, color, description, path }]. Prázdne `dir` = default. */
+export const launchersList = (dir) => invoke('launchers_list', { dir: dir || '' });
 
 // --- PTY ---
 /**
- * Spustí session. `opts` = { tabId, kind: 'claude' | 'login', folder, cols, rows, sessionId? }.
+ * Spustí session. `opts` = { tabId, kind: 'claude' | 'login' | 'launcher', folder, cols, rows, sessionId?,
+ * launcher?, launcherArgs?, launchersDir? } (nové polia sa prepúšťajú bezo zmeny).
  * `onDataUint8(bytes: Uint8Array)` dostáva surový výstup procesu.
  * Vracia { ptyId, sessionId, resumed }.
  */

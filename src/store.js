@@ -16,6 +16,7 @@ export function defaultState() {
       restoreSessions: true,
       shareClaudeSetup: true,
       showTemplateBar: true,
+      launchersDir: '~/Documents/GitHub/claudecode-setup/terminal',
     },
     terminalThemes: [],
     templates: [],

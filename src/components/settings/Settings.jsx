@@ -11,8 +11,8 @@ const SECTIONS = [
   ['account', 'Účet a predplatné 🔒'],
 ];
 
-export default function Settings({ onOpenLoginTab }) {
-  const [section, setSection] = useState('appearance');
+export default function Settings({ onOpenLoginTab, initialSection = 'appearance' }) {
+  const [section, setSection] = useState(initialSection);
 
   return (
     <div className="st-root">

@@ -11,12 +11,14 @@ import TerminalView from './TerminalView.jsx';
 import TemplateBar from './TemplateBar.jsx';
 import NewTabDialog from './NewTabDialog.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
+import LauncherArgsDialog from './LauncherArgsDialog.jsx';
 import Toast from './Toast.jsx';
 import {
   ZOOM_MAX,
   ZOOM_MIN,
   bracketed,
   escapePath,
+  launcherTab,
   moveTabNear,
   moveTabToGroupEnd,
   newId,
@@ -108,6 +110,13 @@ export default function ClaudePanel({ isVisible }) {
       activeTabId: id,
       tabs: [...s.tabs, { id, label, color: color || null, folder: folder || '', groupId: null, sessionId: null }],
     }));
+    setActiveId(id);
+    setDialog(null);
+  };
+
+  const createLauncherTab = (launcher, args) => {
+    const id = newId('tab');
+    updateState((s) => ({ ...s, activeTabId: id, tabs: [...s.tabs, launcherTab(id, launcher, args)] }));
     setActiveId(id);
     setDialog(null);
   };
@@ -213,6 +222,10 @@ export default function ClaudePanel({ isVisible }) {
     newTab: () => setDialog({ type: 'new' }),
     renameTab: (id, label) => label.trim() && patchTab(id, { label: label.trim() }),
     setTabColor: (id, color) => patchTab(id, { color }),
+    editLauncherArgs: (id) => {
+      const tab = live.current.tabs.find((t) => t.id === id);
+      if (tab) setDialog({ type: 'args', tabId: id, label: tab.label, value: tab.launcherArgs || '' });
+    },
   };
 
   // --- zoom ---
@@ -368,7 +381,20 @@ export default function ClaudePanel({ isVisible }) {
       {dialog?.type === 'new' && (
         <NewTabDialog
           baseDir={settings.baseDir}
+          launchersDir={settings.launchersDir}
           onCreate={createTab}
+          onCreateLauncher={createLauncherTab}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+      {dialog?.type === 'args' && (
+        <LauncherArgsDialog
+          label={dialog.label}
+          value={dialog.value}
+          onSave={(v) => {
+            patchTab(dialog.tabId, { launcherArgs: v });
+            setDialog(null);
+          }}
           onCancel={() => setDialog(null)}
         />
       )}

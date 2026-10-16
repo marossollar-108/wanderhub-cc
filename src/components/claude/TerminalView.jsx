@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage, clipboardReadText } from '../../api.js';
 import { isLinux, matchShortcut, tabShortcutIndex } from '../../platform.js';
+import { getState } from '../../store.js';
 import { bracketed } from './tabLogic.js';
 import { createTerminal } from '../../terminal/xtermFactory.js';
 import { pasteImage } from './pasteImage.js';
@@ -73,7 +74,8 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     const inst = instRef.current;
     if (!inst) return;
     const t = tabRef.current;
-    const kind = t.kind === 'login' ? 'login' : 'claude';
+    const launcher = t.kind === 'login' ? null : t.launcher || null;
+    const kind = t.kind === 'login' ? 'login' : launcher ? 'launcher' : 'claude';
     setError(null);
     setExitCode(null);
     ptyIdRef.current = null;
@@ -84,14 +86,18 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
       // skrytý kontajner – ostanú predvolené rozmery
     }
     // Pri vypnutom „obnoviť sessiony“ sa pri prvom spustení po štarte začína nová session
+    // Spúšťač si pokračovanie rieši sám – sessionId sa neposiela
     const sessionId =
-      kind === 'login' ? null : firstSpawnRef.current && !restoreRef.current ? null : sessionIdRef.current;
+      kind === 'login' || kind === 'launcher' ? null : firstSpawnRef.current && !restoreRef.current ? null : sessionIdRef.current;
     firstSpawnRef.current = false;
     try {
-      const res = await ptySpawn(
-        { tabId: t.id, kind, folder: t.folder || '', cols: inst.term.cols, rows: inst.term.rows, sessionId },
-        (bytes) => inst.term.write(bytes),
-      );
+      const opts = { tabId: t.id, kind, folder: t.folder || '', cols: inst.term.cols, rows: inst.term.rows, sessionId };
+      if (kind === 'launcher') {
+        opts.launcher = launcher;
+        opts.launcherArgs = t.launcherArgs || '';
+        opts.launchersDir = getState().settings.launchersDir || '';
+      }
+      const res = await ptySpawn(opts, (bytes) => inst.term.write(bytes));
       if (instRef.current !== inst) {
         // tab medzitým zanikol
         ptyKill(res.ptyId).catch(() => {});
@@ -257,7 +263,9 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     };
   }, [markEnded]);
 
-  // Živá zmena témy a zoomu
+  // Živá zmena témy a zoomu.
+  // Spúšťače si farby terminálu nastavujú samy (OSC 4/10/11/12). Zmena témy appky ich
+  // v tabe so spúšťačom prepíše témou appky (setTheme sa aplikuje znova) – je to zámer.
   useEffect(() => {
     const inst = instRef.current;
     if (!inst) return;

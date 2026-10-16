@@ -1,10 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { foldersList } from '../../api.js';
+import { foldersList, launchersList } from '../../api.js';
 import Modal from './Modal.jsx';
 import ColorPicker from './ColorPicker.jsx';
 
-/** Dialóg nového tabu: hľadanie priečinka, label, farba. `folder` '' = základný priečinok. */
-export default function NewTabDialog({ baseDir, onCreate, onCancel }) {
+const MODE_KEY = 'whcc:newTabMode';
+const readMode = () => {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'launcher' ? 'launcher' : 'folder';
+  } catch {
+    return 'folder';
+  }
+};
+
+/**
+ * Dialóg nového tabu: hľadanie priečinka, label, farba. `folder` '' = základný priečinok.
+ * Režim „Spúšťač“ namiesto priečinka vyberie skript z `launchersDir` (+ voliteľné argumenty).
+ */
+export default function NewTabDialog({ baseDir, launchersDir, onCreate, onCreateLauncher, onCancel }) {
+  const [mode, setModeState] = useState(readMode);
+  const [launchers, setLaunchers] = useState([]);
+  const [lLoading, setLLoading] = useState(true);
+  const [lError, setLError] = useState(null);
+  const [launcherId, setLauncherId] = useState(null);
+  const [args, setArgs] = useState('');
+  const setMode = (m) => {
+    setModeState(m);
+    try {
+      localStorage.setItem(MODE_KEY, m);
+    } catch {
+      // localStorage nemusí byť dostupné – voľba sa len nezapamätá
+    }
+  };
   const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -25,6 +51,23 @@ export default function NewTabDialog({ baseDir, onCreate, onCancel }) {
       alive = false;
     };
   }, [baseDir]);
+
+  useEffect(() => {
+    let alive = true;
+    setLLoading(true);
+    launchersList(launchersDir)
+      .then((list) => {
+        if (!alive) return;
+        const l = Array.isArray(list) ? list : [];
+        setLaunchers(l);
+        setLauncherId((cur) => (l.some((x) => x.id === cur) ? cur : l[0]?.id ?? null));
+      })
+      .catch((e) => alive && setLError(String(e)))
+      .finally(() => alive && setLLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [launchersDir]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -50,15 +93,31 @@ export default function NewTabDialog({ baseDir, onCreate, onCancel }) {
     requestAnimationFrame(() => listRef.current?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }));
   };
 
-  const submit = () => onCreate({ folder: selected, label: label.trim() || selected || 'Claude', color });
+  const isLauncher = mode === 'launcher';
+  const currentLauncher = launchers.find((l) => l.id === launcherId) || null;
+
+  const moveLauncher = (delta) => {
+    if (launchers.length === 0) return;
+    const idx = Math.max(0, launchers.findIndex((l) => l.id === launcherId));
+    setLauncherId(launchers[Math.min(launchers.length - 1, Math.max(0, idx + delta))].id);
+    requestAnimationFrame(() => listRef.current?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }));
+  };
+
+  const submit = () => {
+    if (isLauncher) {
+      if (currentLauncher) onCreateLauncher(currentLauncher, args);
+      return;
+    }
+    onCreate({ folder: selected, label: label.trim() || selected || 'Claude', color });
+  };
 
   const onKeyDown = (e) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      move(1);
+      isLauncher ? moveLauncher(1) : move(1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      move(-1);
+      isLauncher ? moveLauncher(-1) : move(-1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       submit();
@@ -68,6 +127,64 @@ export default function NewTabDialog({ baseDir, onCreate, onCancel }) {
   return (
     <Modal title="Nová Claude session" onClose={onCancel} wide>
       <div className="claude-form" onKeyDown={onKeyDown}>
+        <div className="claude-mode-switch" role="tablist">
+          <button type="button" role="tab" aria-selected={!isLauncher} className={`claude-mode${!isLauncher ? ' active' : ''}`} onClick={() => setMode('folder')}>
+            Priečinok
+          </button>
+          <button type="button" role="tab" aria-selected={isLauncher} className={`claude-mode${isLauncher ? ' active' : ''}`} onClick={() => setMode('launcher')}>
+            Spúšťač
+          </button>
+        </div>
+        {isLauncher ? (
+          <>
+            <div className="claude-folder-list" ref={listRef}>
+              {lLoading && <div className="claude-folder-note">Načítavam…</div>}
+              {lError && <div className="claude-folder-note error">{lError}</div>}
+              {!lLoading && !lError && launchers.length === 0 && (
+                <div className="claude-folder-note">
+                  V <code>{launchersDir}</code> nie sú žiadne spúšťače so značkou <code># cc-launcher:</code>.{' '}
+                  <a
+                    href="#"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onCancel();
+                      window.dispatchEvent(new CustomEvent('whcc:open-settings', { detail: { section: 'general' } }));
+                    }}
+                  >
+                    Nastavenia → Všeobecné
+                  </a>
+                </div>
+              )}
+              {launchers.map((l) => (
+                <button
+                  type="button"
+                  key={l.id}
+                  className={`claude-launcher${launcherId === l.id ? ' selected' : ''}`}
+                  onClick={() => setLauncherId(l.id)}
+                  onDoubleClick={submit}
+                >
+                  <span className="claude-launcher-dot" style={{ background: l.color || 'var(--text-muted)' }} />
+                  <span className="claude-launcher-text">
+                    <strong>{l.name}</strong>
+                    {l.description && <span className="claude-launcher-desc">{l.description}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <label className="claude-field">
+              <span>Argumenty (voliteľné)</span>
+              <input
+                autoFocus
+                className="claude-input"
+                placeholder="napr. teatro-cinema, ocean lamatax alebo nova"
+                value={args}
+                spellCheck={false}
+                onChange={(e) => setArgs(e.target.value)}
+              />
+            </label>
+          </>
+        ) : (
+          <>
         <label className="claude-field">
           <span>Priečinok</span>
           <input
@@ -114,12 +231,14 @@ export default function NewTabDialog({ baseDir, onCreate, onCancel }) {
           <span>Farba</span>
           <ColorPicker value={color} onPick={setColor} />
         </div>
+          </>
+        )}
       </div>
       <div className="claude-modal-actions">
         <button className="claude-btn" onClick={onCancel}>
           Zrušiť
         </button>
-        <button className="claude-btn primary" onClick={submit}>
+        <button className="claude-btn primary" onClick={submit} disabled={isLauncher && !currentLauncher}>
           Spustiť
         </button>
       </div>

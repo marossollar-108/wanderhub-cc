@@ -42,6 +42,7 @@ function useResolvedTheme(pref) {
 
 export default function App() {
   const [view, setView] = useState('claude'); // 'claude' | 'settings'
+  const [settingsSection, setSettingsSection] = useState('appearance');
   const [profile, setProfile] = useState(DEFAULT_PROFILE);
   const appTheme = useAppState((s) => s.settings.appTheme);
   const theme = useResolvedTheme(appTheme);
@@ -70,6 +71,16 @@ export default function App() {
     const show = () => setView('claude');
     window.addEventListener('whcc:show-claude', show);
     return () => window.removeEventListener('whcc:show-claude', show);
+  }, []);
+
+  // odkaz z dialógov (napr. prázdny zoznam spúšťačov) → Nastavenia v danej sekcii
+  useEffect(() => {
+    const open = (e) => {
+      setSettingsSection(e.detail?.section || 'appearance');
+      setView('settings');
+    };
+    window.addEventListener('whcc:open-settings', open);
+    return () => window.removeEventListener('whcc:open-settings', open);
   }, []);
 
   useEffect(() => {
@@ -102,7 +113,10 @@ export default function App() {
           </button>
           <button
             className={`topbar-btn icon${view === 'settings' ? ' active' : ''}`}
-            onClick={() => setView('settings')}
+            onClick={() => {
+              if (view !== 'settings') setSettingsSection('appearance');
+              setView('settings');
+            }}
             title="Nastavenia"
             aria-label="Nastavenia"
           >
@@ -120,7 +134,7 @@ export default function App() {
         </div>
         {view === 'settings' && (
           <div className="view">
-            <Settings onOpenLoginTab={openLoginTab} />
+            <Settings initialSection={settingsSection} onOpenLoginTab={openLoginTab} />
           </div>
         )}
       </main>

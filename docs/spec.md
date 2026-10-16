@@ -255,6 +255,39 @@ Udalosti na `window` medzi App a Claude panelom:
 
 ---
 
+## Spúšťače (v3, 16. 10. 2026)
+
+Tab môže namiesto holého `claude` spustiť **spúšťací skript** zadávateľky
+(KOMPAS, chobotniciari, LAMAON, universal…). Skripty žijú v repe
+`~/Documents/GitHub/claudecode-setup/terminal/`, sú **spoločné pre macOS aj Linux**
+a samy si robia git pull, palety (OSC 4/10/11/12), prompt, effort a `claude` spúšťajú
+samy (vrátane `--dangerously-skip-permissions` a napojenia cez `~/.cc-continue.sh`).
+Appka ich len spustí — logiku neduplikuje.
+
+**Značka v skripte** (opt-in; bez nej sa skript v zozname neukáže — pomocné
+`cc-continue.sh`, `cc-okno.sh`, `install.sh` ju nemajú):
+```
+# cc-launcher: name=KOMPAS; color=#EB002F; description=produkčná appka, deploy na PROD
+```
+Riadok musí byť medzi prvými 40 riadkami. Kľúče `name` (povinný), `color`, `description`.
+
+- Nastavenie `settings.launchersDir` (default `~/Documents/GitHub/claudecode-setup/terminal`).
+- Tab má navyše `launcher: string | null` (id = názov súboru bez `.sh`) a
+  `launcherArgs: string` (voliteľné argumenty, napr. `teatro-cinema` pre universal).
+- Druh spawnu `launcher`: rovnaký prológ ako SCRIPT (unset auth premenných,
+  `CLAUDE_CONFIG_DIR`/`ANTHROPIC_API_KEY` podľa režimu účtu), potom
+  `exec /bin/bash "<cesta k skriptu>" <args…>` (args rozdelené podľa medzier, bez shellu).
+  `cwd` = `baseDir`. **Žiadne** `--session-id`/`--resume` (pokračovanie rieši skript).
+  Cesta musí ležať v `launchersDir` (žiadne `..`, symlink mimo sa odmietne).
+- „Spustiť znova“ spustí skript znova.
+
+| príkaz | vstup | výstup |
+|---|---|---|
+| `launchers_list` | `{ dir? }` | `[{ id, name, color, description, path }]` zoradené podľa `name` |
+| `pty_spawn` | `opts` navyše `kind: "launcher"`, `launcher`, `launcherArgs` | `{ ptyId, sessionId: "", resumed: false }` |
+
+---
+
 ## Build a inštalácia
 
 - `npm run tauri dev` — vývoj.

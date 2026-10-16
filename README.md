@@ -133,6 +133,37 @@ Klony v režime „Vlastné predplatné“ zdieľajú z `~/.claude` (cez symlink
 
 ---
 
+## Spúšťače projektov (KOMPAS, chobotniciari, LAMAON, universal…)
+
+Tab môže namiesto holého Claude Code spustiť **tvoj spúšťací skript** z repa
+[`claudecode-setup`](https://github.com/marossollar-108/claudecode-setup) (`terminal/`).
+Skript si spraví všetko sám ako v obyčajnom termináli: `git pull`, farebnú paletu,
+prompt s deploy politikou, `--effort max`, autocompact, napojenie na poslednú
+konverzáciu (`~/.cc-continue.sh`) aj menu výberu projektu.
+
+- **Nový tab → „Spúšťač“** → vyber kartu (KOMPAS, chobotniciari, LAMAON, universal, basic),
+  voliteľne dopíš **argumenty** (napr. `teatro-cinema` alebo `ocean lamatax` pre
+  universal, `nova` pre novú konverzáciu v KOMPASe).
+- Tab so spúšťačom má pri mene **▸**. Pravý klik → „Upraviť argumenty…“.
+- Skripty sú **spoločné pre macOS aj Linux** (cesty cez `$HOME`, PATH podľa systému).
+  Zmenu v skripte stačí spraviť raz v `claudecode-setup` a `git pull` na druhom stroji.
+- Beží pod účtom danej appky. V klone s vlastným predplatným teda skript používa jeho prihlásenie.
+- Priečinok so skriptmi: **Nastavenia → Všeobecné → „Priečinok so spúšťačmi“**
+  (predvolene `~/Documents/GitHub/claudecode-setup/terminal`; „Skontrolovať“ ukáže, čo našiel).
+
+**Na Linuxe** si najprv naklonuj repo so skriptmi:
+```bash
+git clone git@github.com:marossollar-108/claudecode-setup.git ~/Documents/GitHub/claudecode-setup
+```
+
+**Nový spúšťač** = ľubovoľný `.sh` v tom priečinku, ktorý má medzi prvými 40 riadkami:
+```bash
+# cc-launcher: name=MôjProjekt; color=#7AA2F7; description=krátky popis
+```
+Bez tohto riadku sa skript v appke neukáže, takže pomocné skripty zostanú skryté.
+
+---
+
 ## Pokračovanie po zatvorení alebo páde
 
 - Taby, skupiny, témy, šablóny a nastavenia sa ukladajú priebežne (do pol sekundy).

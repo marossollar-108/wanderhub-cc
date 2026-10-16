@@ -31,6 +31,9 @@ pub struct SpawnOpts {
     pub cols: u16,
     pub rows: u16,
     pub session_id: Option<String>,
+    pub launcher: Option<String>,
+    pub launcher_args: Option<String>,
+    pub launchers_dir: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -88,15 +91,24 @@ fn coalesce_loop(rx: mpsc::Receiver<Vec<u8>>, mut send: impl FnMut(Vec<u8>) -> b
 
 fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponseBody>) -> Result<SpawnResult, String> {
     let app = handle.state::<AppState>();
-    if opts.kind != "claude" && opts.kind != "login" {
+    if !matches!(opts.kind.as_str(), "claude" | "login" | "launcher") {
         return Err("Neznámy druh session.".into());
     }
     let state = load_state_file(&app.state_path());
     let cwd = resolve_cwd(&base_dir_setting(&state), &opts.folder)?;
+    // skript spúšťača sa overí pred prípravou účtu (symlinky), nech zlá cesta nič nezapíše
+    let launcher_script = if opts.kind == "launcher" {
+        Some(crate::launcher::resolve_script(
+            opts.launchers_dir.as_deref(),
+            opts.launcher.as_deref().unwrap_or(""),
+        )?)
+    } else {
+        None
+    };
     let launch = account::prepare_launch(&app)?;
 
     // API kľúč len pre claude session (prihlásenie ho nepotrebuje)
-    let api_key = if opts.kind == "claude" && launch.mode == AccountMode::ApiKey {
+    let api_key = if opts.kind != "login" && launch.mode == AccountMode::ApiKey {
         Some(crate::secure::read_api_key(&app)?.ok_or("API kľúč nie je uložený. Ulož ho v Nastaveniach → Účet.")?)
     } else {
         None
@@ -104,6 +116,9 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
 
     let (session_id, resumed, claude_args) = if opts.kind == "login" {
         (String::new(), false, shell::login_args())
+    } else if let Some(script) = &launcher_script {
+        let args = crate::launcher::split_args(opts.launcher_args.as_deref().unwrap_or(""))?;
+        (String::new(), false, shell::launcher_argv(&script.to_string_lossy(), &args))
     } else {
         let (id, resumed) = account::pick_session(&launch.session_config_dir, opts.session_id.as_deref());
         let args = shell::session_args(&id, resumed);
@@ -117,7 +132,11 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
     for (k, v) in &env {
         cmd.env(k, v);
     }
-    cmd.args(shell::zsh_argv(&claude_args));
+    if launcher_script.is_some() {
+        cmd.args(&claude_args); // už úplný argv (-l -c SCRIPT_LAUNCHER launcher <cesta> …)
+    } else {
+        cmd.args(shell::zsh_argv(&claude_args));
+    }
     cmd.cwd(&cwd);
 
     let size = PtySize { rows: opts.rows.max(1), cols: opts.cols.max(1), pixel_width: 0, pixel_height: 0 };

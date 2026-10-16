@@ -3,6 +3,7 @@ pub mod account;
 pub mod clipboard;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod clone;
+pub mod launcher;
 pub mod profile;
 pub mod pty;
 pub mod secure;
@@ -183,6 +184,7 @@ pub fn run() {
             profile::folders_list,
             state::state_load,
             state::state_save,
+            launcher::launchers_list,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,

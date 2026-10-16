@@ -90,6 +90,7 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions }) {
       });
       if (tab.groupId) items.push({ label: 'Vybrať zo skupiny', onClick: () => actions.assignGroup(tab.id, null) });
     }
+    if (tab.launcher) items.push({ type: 'sep' }, { label: 'Upraviť argumenty…', onClick: () => actions.editLauncherArgs(tab.id) });
     items.push(
       { type: 'sep' },
       { label: 'Premenovať', onClick: () => setEditingTab(tab.id) },
@@ -198,7 +199,14 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions }) {
                 onCancel={() => setEditingTab(null)}
               />
             ) : (
-              <span className="claude-tab-label">{t.label}</span>
+              <span className="claude-tab-label">
+                {t.launcher && (
+                  <span className="claude-tab-launcher" title={`Spúšťač: ${t.launcher}${t.launcherArgs ? ` ${t.launcherArgs}` : ''}`}>
+                    ▸{' '}
+                  </span>
+                )}
+                {t.label}
+              </span>
             )}
             <button
               className="claude-tab-close"

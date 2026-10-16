@@ -81,3 +81,24 @@ export function escapePath(p) {
 export function bracketed(text) {
   return `\x1b[200~${text}\x1b[201~`;
 }
+
+/** Label nového tabu zo spúšťača: meno (+ argumenty, ak sú). */
+export function launcherTabLabel(name, args) {
+  const a = (args || '').trim().replace(/\s+/g, ' ');
+  return a ? `${name} ${a}` : name;
+}
+
+/** Nový tab zo spúšťača (`launcher` = položka z `launchers_list`). */
+export function launcherTab(id, launcher, args, labelOverride) {
+  const launcherArgs = (args || '').trim();
+  return {
+    id,
+    label: (labelOverride || '').trim() || launcherTabLabel(launcher.name, launcherArgs),
+    color: launcher.color || null,
+    folder: '',
+    groupId: null,
+    sessionId: null,
+    launcher: launcher.id,
+    launcherArgs,
+  };
+}

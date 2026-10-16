@@ -7,11 +7,20 @@ use std::time::{Duration, Instant};
 
 /// Skript je pevný; dáta idú len ako pozičné argumenty (`"$@"`), nikdy do reťazca.
 /// `unset` prebehne až po načítaní login profilu, aby ho `.zprofile` neprebil.
-pub const SCRIPT: &str = r#"unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
+macro_rules! script_prolog {
+    () => {
+        r#"unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
 [ -n "$WHCC_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$WHCC_CONFIG_DIR"
 [ -n "$WHCC_API_KEY" ] && export ANTHROPIC_API_KEY="$WHCC_API_KEY"
 unset WHCC_CONFIG_DIR WHCC_API_KEY
-exec claude "$@""#;
+"#
+    };
+}
+
+pub const SCRIPT: &str = concat!(script_prolog!(), r#"exec claude "$@""#);
+
+/// Rovnaký prológ ako SCRIPT, na konci spustí skript spúšťača: `launcher <cesta> <args…>`.
+pub const SCRIPT_LAUNCHER: &str = concat!(script_prolog!(), r#"exec /bin/bash "$@""#);
 
 /// Premenné, ktoré sa z zdedeného prostredia vždy zmažú.
 pub const STRIPPED_ENV: [&str; 4] =
@@ -60,6 +69,13 @@ pub fn path_extras(home: &Path, linux: bool) -> Vec<String> {
 pub fn zsh_argv(claude_args: &[String]) -> Vec<String> {
     let mut v = vec!["-l".to_string(), "-c".to_string(), SCRIPT.to_string(), "claude".to_string()];
     v.extend(claude_args.iter().cloned());
+    v
+}
+
+/// Celý argv pre spúšťač: `-l -c SCRIPT_LAUNCHER launcher <cesta> <args…>`.
+pub fn launcher_argv(script: &str, args: &[String]) -> Vec<String> {
+    let mut v = vec!["-l".to_string(), "-c".to_string(), SCRIPT_LAUNCHER.to_string(), "launcher".to_string(), script.to_string()];
+    v.extend(args.iter().cloned());
     v
 }
 
@@ -220,6 +236,17 @@ mod tests {
         assert_eq!(&a[4..], &["--dangerously-skip-permissions", "--session-id", "abc"]);
         assert_eq!(&zsh_argv(&session_args("abc", true))[5..], &["--resume", "abc"]);
         assert_eq!(&zsh_argv(&login_args())[4..], &["auth", "login"]);
+    }
+
+    #[test]
+    fn argv_launcher() {
+        assert!(SCRIPT.starts_with("unset ANTHROPIC_API_KEY") && SCRIPT.ends_with("exec claude \"$@\""));
+        assert!(SCRIPT_LAUNCHER.ends_with("exec /bin/bash \"$@\""));
+        let common = SCRIPT.len() - "exec claude \"$@\"".len();
+        assert_eq!(SCRIPT[..common], SCRIPT_LAUNCHER[..common]);
+        let a = launcher_argv("/d/kompas.sh", &["a".to_string(), "b".to_string()]);
+        assert_eq!(&a[..5], &["-l", "-c", SCRIPT_LAUNCHER, "launcher", "/d/kompas.sh"]);
+        assert_eq!(&a[5..], &["a", "b"]);
     }
 
     #[test]
