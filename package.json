@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "build:linux": "tauri build --bundles deb,appimage",
     "release": "tauri build --bundles app && rm -rf \"/Applications/WanderHUB CC.app\" && cp -R \"src-tauri/target/release/bundle/macos/WanderHUB CC.app\" /Applications/ && xattr -cr \"/Applications/WanderHUB CC.app\""
   },
   "dependencies": {

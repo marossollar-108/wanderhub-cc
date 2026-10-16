@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { accountSetMode } from '../../api.js';
+import { isLinux } from '../../platform.js';
 
 const MODES = [
   ['main', 'Hlavný účet', 'Použije sa tvoj bežný účet z ~/.claude a existujúce prihlásenie.'],
   ['subscription', 'Vlastné predplatné', 'Samostatné prihlásenie len pre túto appku, oddelené od ostatných appiek.'],
-  ['apiKey', 'API kľúč', 'Platí sa podľa spotreby cez Anthropic API kľúč (uložený v Keychaine).'],
+  ['apiKey', 'API kľúč', 'Platí sa podľa spotreby cez Anthropic API kľúč (uložený v ' + (isLinux ? 'GNOME Keyringu' : 'Keychaine') + ').'],
 ];
 
 export default function AccountModeCards({ mode, onChanged }) {

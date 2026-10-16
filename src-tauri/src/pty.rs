@@ -1,4 +1,4 @@
-// PTY: spustenie claude cez zsh, zlučovaný surový výstup cez Channel, zápis, resize, kill.
+// PTY: spustenie claude cez login shell, zlučovaný surový výstup cez Channel, zápis, resize, kill.
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -111,7 +111,8 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
     };
 
     let env = shell::build_env(std::env::vars(), &account::home(), launch.env_config_dir.as_deref(), api_key.as_deref());
-    let mut cmd = CommandBuilder::new("/bin/zsh");
+    let login_shell = shell::login_shell();
+    let mut cmd = CommandBuilder::new(&login_shell);
     cmd.env_clear();
     for (k, v) in &env {
         cmd.env(k, v);
@@ -121,7 +122,10 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
 
     let size = PtySize { rows: opts.rows.max(1), cols: opts.cols.max(1), pixel_width: 0, pixel_height: 0 };
     let pair = native_pty_system().openpty(size).map_err(|e| format!("Nepodarilo sa otvoriť terminál: {e}"))?;
-    let mut child = pair.slave.spawn_command(cmd).map_err(|e| format!("Nepodarilo sa spustiť zsh: {e}"))?;
+    let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
+        let name = std::path::Path::new(&login_shell).file_name().and_then(|n| n.to_str()).unwrap_or("shell");
+        format!("Nepodarilo sa spustiť {name}: {e}")
+    })?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(|e| format!("Čítanie z terminálu zlyhalo: {e}"))?;
     let writer = pair.master.take_writer().map_err(|e| format!("Zápis do terminálu zlyhal: {e}"))?;

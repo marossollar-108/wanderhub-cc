@@ -1,7 +1,7 @@
 // Backend WanderHUB CC: builder, správa stavu, menu a okno. Kontrakt príkazov: docs/spec.md
 pub mod account;
 pub mod clipboard;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod clone;
 pub mod profile;
 pub mod pty;
@@ -11,17 +11,18 @@ pub mod state;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+#[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, WindowEvent};
 
 use state::AppState;
 
-/// `clone` existuje len na macOS; inde vráti zrozumiteľnú chybu.
-#[cfg(not(target_os = "macos"))]
+/// `clone` existuje na macOS a Linuxe; inde vráti zrozumiteľnú chybu.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod clone {
     #[tauri::command]
     pub async fn profile_clone(_name: String, _color: String) -> Result<String, String> {
-        Err("Klonovanie appky je zatiaľ len pre macOS.".into())
+        Err("Klonovanie appky je zatiaľ len pre macOS a Linux.".into())
     }
 }
 
@@ -31,8 +32,20 @@ fn app_open(path: String) -> Result<(), String> {
     if !p.is_absolute() || !p.exists() {
         return Err("Cesta neexistuje.".into());
     }
-    std::process::Command::new("open")
-        .arg(p)
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(not(target_os = "macos"))]
+    let mut cmd = {
+        // `.desktop` spúšťač (klon) sa spúšťa cez gio, ostatné cez xdg-open
+        if p.extension().and_then(|e| e.to_str()) == Some("desktop") {
+            let mut c = std::process::Command::new("gio");
+            c.arg("launch");
+            c
+        } else {
+            std::process::Command::new("xdg-open")
+        }
+    };
+    cmd.arg(p)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Otvorenie zlyhalo: {e}"))
@@ -46,6 +59,7 @@ fn app_quit(app: tauri::AppHandle) {
 
 /// Vlastné menu: bez neho by Cmd+Q ukončil appku rovno a vo webview by nefungoval Cmd+C/V.
 /// Skratky Cmd+W/T/1…9/=/-/0 rieši frontend, preto tu nie sú.
+#[cfg(target_os = "macos")]
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let quit = MenuItem::with_id(app, "quit", "Ukončiť", true, Some("CmdOrCtrl+Q"))?;
     let app_menu = Submenu::with_items(
@@ -79,16 +93,63 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&app_menu, &edit])
 }
 
+/// Linux: profil z `--profile <id>`; každý profil je samostatná GTK aplikácia.
+/// Zdroje (tauri 2.12.4 / tauri-runtime-wry 2.12.2 / tao 0.37.1):
+/// `app.rs:2446` berie app id z `config.identifier` len pri `app.enableGTKAppId`,
+/// `tauri-runtime-wry/lib.rs:2752` ho dá do `with_app_id`, `tao event_loop.rs:226`
+/// z neho robí `gtk::Application::new(app_id)` a `register` na D-Bus. Rôzne id → rôzne
+/// D-Bus mená, takže druhý profil neaktivuje okno prvého.
+#[cfg(target_os = "linux")]
+fn linux_profile_id() -> String {
+    match profile::parse_profile_arg(std::env::args().skip(1)) {
+        Ok(id) => id.unwrap_or_else(|| "main".into()),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+
+    #[cfg(target_os = "linux")]
+    let linux_id = linux_profile_id();
+    #[cfg(target_os = "linux")]
+    {
+        let app_id = profile::gtk_app_id(&linux_id);
+        // prgname určuje WM_CLASS (X11) a app_id okna (Wayland), musí byť nastavený pred gtk::init
+        glib::set_prgname(Some(app_id.as_str()));
+        let cfg = context.config_mut();
+        cfg.identifier = app_id;
+        cfg.app.enable_gtk_app_id = true;
+    }
+
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
-            let resource_dir = app.path().resource_dir().ok();
-            let profile = profile::load_profile(resource_dir.as_deref());
-            let data_dir = app.path().app_data_dir()?.join("profiles").join(&profile.id);
+        .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            let (profile, data_dir, bundled) = {
+                // dátový priečinok nesmie závisieť od identifikátora (ten je teraz per profil)
+                let data_dir = profile::stable_data_root()
+                    .ok_or("Dátový priečinok sa nedá zistiť.")?
+                    .join("profiles")
+                    .join(&linux_id);
+                let profile = profile::load_profile_from_dir(&data_dir, &linux_id);
+                let bundled = std::env::current_exe().map(|e| profile::is_installed_exe(&e)).unwrap_or(false);
+                (profile, data_dir, bundled)
+            };
+            #[cfg(not(target_os = "linux"))]
+            let (profile, data_dir, bundled) = {
+                let resource_dir = app.path().resource_dir().ok();
+                let profile = profile::load_profile(resource_dir.as_deref());
+                let data_dir = app.path().app_data_dir()?.join("profiles").join(&profile.id);
+                let bundled = std::env::current_exe().ok().and_then(|e| profile::app_bundle_path(&e)).is_some();
+                (profile, data_dir, bundled)
+            };
             std::fs::create_dir_all(&data_dir)?;
-            let bundled = std::env::current_exe().ok().and_then(|e| profile::app_bundle_path(&e)).is_some();
             app.manage(AppState {
                 profile,
                 bundled,
@@ -97,14 +158,20 @@ pub fn run() {
                 unlocked_until: Mutex::new(None),
                 secure_lock: Mutex::new(()),
             });
+            #[cfg(target_os = "macos")]
             app.set_menu(build_menu(app.handle())?)?;
             Ok(())
-        })
-        .on_menu_event(|app, event| {
-            if event.id().as_ref() == "quit" {
-                let _ = app.emit("close-requested", ());
-            }
-        })
+        });
+
+    // natívne menu (a jeho Quit) len na macOS; na Linuxe appku ukončí zatvorenie okna
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_menu_event(|app, event| {
+        if event.id().as_ref() == "quit" {
+            let _ = app.emit("close-requested", ());
+        }
+    });
+
+    builder
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -122,6 +189,7 @@ pub fn run() {
             pty::pty_kill,
             clipboard::clipboard_has_image,
             clipboard::clipboard_save_image,
+            clipboard::clipboard_read_text,
             secure::secure_status,
             secure::pin_set,
             secure::pin_unlock,
@@ -134,6 +202,6 @@ pub fn run() {
             app_open,
             app_quit,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

@@ -1,4 +1,4 @@
-// Dymový test bez GUI: rovnaký zsh skript a env ako v appke, ale `claude --version`.
+// Dymový test bez GUI: rovnaký shell skript a env ako v appke, ale `claude --version`.
 // Spustenie: cargo run --example smoke
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::io::Read;
@@ -8,7 +8,7 @@ fn main() {
     let home = dirs::home_dir().unwrap();
     // režim main: bez WHCC_CONFIG_DIR, nič sa nezapisuje
     let env = shell::build_env(std::env::vars(), &home, None, None);
-    let mut cmd = CommandBuilder::new("/bin/zsh");
+    let mut cmd = CommandBuilder::new(shell::login_shell());
     cmd.env_clear();
     for (k, v) in &env {
         cmd.env(k, v);

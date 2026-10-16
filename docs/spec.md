@@ -128,7 +128,7 @@ Parametre v JS sú camelCase (Tauri default).
 
 | príkaz | vstup | výstup |
 |---|---|---|
-| `profile_get` | — | `{ id, name, color, bundled, dataDir }` |
+| `profile_get` | — | `{ id, name, color, bundled, dataDir, platform }` |
 | `state_load` | — | `object` (obsah `state.json` alebo `{}`) |
 | `state_save` | `{ state }` | — (atomicky: tmp + rename) |
 | `folders_list` | `{ base? }` | `string[]` (podpriečinky `baseDir`, bez skrytých, zoradené) |
@@ -138,6 +138,7 @@ Parametre v JS sú camelCase (Tauri default).
 | `pty_kill` | `{ ptyId }` | — |
 | `clipboard_has_image` | — | `bool` |
 | `clipboard_save_image` | — | `string \| null` (cesta k PNG v `<data>/paste/`) |
+| `clipboard_read_text` | — | `string \| null` (v2, viď Linux) |
 | `secure_status` | — | `{ pinSet, unlocked, accountMode, apiKeySet, lockedSeconds }` |
 | `pin_set` | `{ newPin, oldPin? }` | — (prvé nastavenie bez oldPin; PIN 4–8 číslic) |
 | `pin_unlock` | `{ pin }` | `bool` (odomkne na 15 min; 5 zlých → zámok 60 s) |
@@ -263,8 +264,71 @@ Udalosti na `window` medzi App a Claude panelom:
 
 ## Platformy
 
-v1 = **len macOS**. Linux (Ubuntu / GNOME) príde neskôr — preto drž Mac-špecifický kód
-(klonovanie .app, plutil/iconutil/codesign, Keychain, `/bin/zsh`) v samostatných
-moduloch / za `#[cfg(target_os = "macos")]`, nech sa dá pre Linux doplniť bez
-prepisovania zvyšku. Na Linuxe neskôr: profil = spúšťač `.desktop` s `--profile`,
-kľúč v Secret Service, `$SHELL`, skratky Ctrl+Shift, clipboard cez xclip/wl-clipboard.
+**macOS** (v1, overené) a **Linux — Ubuntu / GNOME** (v2, 16. 10. 2026, aj s klonmi).
+Mac-špecifický kód je za `#[cfg(target_os = "macos")]`, Linux za
+`#[cfg(target_os = "linux")]`. **Správanie na Macu sa pridaním Linuxu nemení.**
+
+### Linux (v2)
+
+**Profil**
+- Profil sa vyberá argumentom `--profile <id>` (bez neho `main`). Meno a farba
+  klonu sú v `<data>/profiles/<id>/profile.json` (na Macu ostáva `Contents/Resources/profile.json`).
+- Dátový priečinok je **stabilný bez ohľadu na profil**:
+  `~/.local/share/com.wanderhub.cc/profiles/<id>/` (rovnaká štruktúra ako na Macu).
+- **Každý profil musí byť samostatná GTK aplikácia**, inak by druhé spustenie
+  (iný profil) len aktivovalo prvé okno cez D-Bus a skončilo, a v Docku by sa
+  profily zliali. Preto app id / WM_CLASS = `com.wanderhub.cc.<id>` (pre `main`
+  `com.wanderhub.cc`). Ako presne to Tauri 2.12 / tao umožňuje, sa overuje
+  v ich zdrojákoch (napr. úprava `context.config_mut().identifier` pred
+  `Builder::run` alebo `glib::set_prgname`), nie odhadom.
+
+**Klon na Linuxe** (`profile_clone`, rovnaký príkaz a PIN ako na Macu)
+1. `id` ako na Macu, zapíš `<data>/profiles/<id>/profile.json` `{id, name, color}`.
+2. Ikona: rovnaký odznak ako na Macu → `<data>/profiles/<id>/icon.png` (512 px).
+3. Spúšťač `~/.local/share/applications/wanderhub-cc-<id>.desktop`:
+   `Name=CC <name>`, `Exec="<current_exe>" --profile <id>`, `Icon=<cesta k icon.png>`,
+   `StartupWMClass=com.wanderhub.cc.<id>`, `Terminal=false`,
+   `Categories=Development;`, `Type=Application`. Existuje → chyba, neprepisuj.
+4. `update-desktop-database ~/.local/share/applications` (chyba sa ignoruje).
+5. Vráť cestu k `.desktop`. `app_open(path)` pre `.desktop` spustí `gio launch <path>`.
+- Klony sú len spúšťače nainštalovanej binárky, takže sa aktualizujú spolu s ňou.
+
+**Shell** — `$SHELL`, ak existuje, inak `/bin/bash`; rovnaký SCRIPT a `-l -c` (funguje
+v bash aj zsh). PATH navyše `~/.local/bin`, `~/.npm-global/bin`, `/usr/local/bin`.
+
+**Kľúč** — `keyring` so Secret Service (GNOME Keyring), rovnaký service/account ako na Macu.
+
+**Schránka** — `arboard` s podporou Waylandu. Claude Code na Linuxe číta obrázok
+zo schránky cez `xclip` / `wl-paste`, preto ich `.deb` vyžaduje ako závislosti.
+
+**Menu** — na Linuxe žiadne natívne menu. Ukončenie = zatvorenie okna
+(`CloseRequested` → `close-requested`, ako na Macu).
+
+**Nové / rozšírené príkazy (obe platformy)**
+
+| príkaz | vstup | výstup |
+|---|---|---|
+| `profile_get` | — | navyše `platform: "macos" \| "linux"` |
+| `clipboard_read_text` | — | `string \| null` (text zo schránky cez Rust) |
+
+Capability navyše: `core:window:allow-close` (frontend zatvára okno pri Ctrl+Shift+Q).
+
+**Skratky podľa platformy**
+
+| akcia | macOS | Linux |
+|---|---|---|
+| nový tab | Cmd+T | Ctrl+Shift+T |
+| zavrieť tab | Cmd+W | Ctrl+Shift+W |
+| prepnúť tab | Cmd+1…9 | Alt+1…9 |
+| zoom | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| kopírovať výber | Cmd+C | Ctrl+Shift+C |
+| vložiť (obrázok → `\x16`, inak text) | Cmd+V | Ctrl+Shift+V (text cez `clipboard_read_text` v bracketed paste) |
+| ukončiť | Cmd+Q (menu) | Ctrl+Shift+Q (`getCurrentWindow().close()`) |
+| nový riadok | Shift+Enter | Shift+Enter |
+
+Ctrl+C a Ctrl+V bez Shiftu idú na Linuxe nezmenené do claude (prerušenie / jeho
+vlastné vloženie obrázka).
+
+**Balíček a doručenie** — GitHub Actions (`ubuntu-22.04`) zbuildí `.deb` + AppImage
+pri pushi do `main` (len pri zmenách kódu) alebo ručne a nahrá ich do priebežného
+releasu `linux-latest`. `.deb` závisí od `xclip` a `wl-clipboard`.

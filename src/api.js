@@ -30,6 +30,7 @@ export const ptyKill = (ptyId) => invoke('pty_kill', { ptyId });
 
 // --- schránka ---
 export const clipboardHasImage = () => invoke('clipboard_has_image');
+export const clipboardReadText = () => invoke('clipboard_read_text');
 export const clipboardSaveImage = () => invoke('clipboard_save_image');
 
 // --- PIN a účet ---

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage } from '../../api.js';
+import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage, clipboardReadText } from '../../api.js';
+import { isLinux, matchShortcut, tabShortcutIndex } from '../../platform.js';
+import { bracketed } from './tabLogic.js';
 import { createTerminal } from '../../terminal/xtermFactory.js';
 import { pasteImage } from './pasteImage.js';
 
@@ -132,6 +134,24 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
       if (running()) ptyWrite(ptyIdRef.current, data).catch(() => {});
     });
 
+    const imagePaste = () => {
+      if (running()) pasteImage(ptyIdRef.current);
+    };
+    // Linux: Ctrl+Shift+V – obrázok → \x16, inak text v bracketed paste, prázdna schránka = nič
+    const linuxPaste = async () => {
+      if (!running()) return;
+      try {
+        if (await clipboardHasImage()) {
+          imagePaste();
+          return;
+        }
+        const text = await clipboardReadText();
+        if (text && running()) ptyWrite(ptyIdRef.current, bracketed(text)).catch(() => {});
+      } catch (e) {
+        console.error('Vloženie zo schránky zlyhalo:', e);
+      }
+    };
+
     term.attachCustomKeyEventHandler((ev) => {
       const mod = ev.metaKey && !ev.ctrlKey && !ev.altKey;
       if (ev.key === 'Enter' && ev.shiftKey && !mod) {
@@ -140,6 +160,33 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
           ptyWrite(ptyIdRef.current, '\x1b\r').catch(() => {});
         }
         return false;
+      }
+      if (isLinux) {
+        // Ctrl+C / Ctrl+V bez Shiftu idú nezmenené do claude (prerušenie, vlastné vloženie obrázka)
+        if (matchShortcut(ev, 'copy')) {
+          if (ev.type === 'keydown') {
+            ev.preventDefault();
+            if (term.hasSelection()) {
+              navigator.clipboard.writeText(term.getSelection()).catch((e) => console.error('Kopírovanie zlyhalo:', e));
+            }
+          }
+          return false;
+        }
+        if (matchShortcut(ev, 'paste')) {
+          if (ev.type === 'keydown') {
+            ev.preventDefault(); // bez tohto by WebKitGTK vyvolal ešte aj `paste` event
+            linuxPaste();
+          }
+          return false;
+        }
+        // Skratky panelu spracuje window keydown; do claude nesmú doraziť
+        if (
+          ['newTab', 'closeTab', 'zoomIn', 'zoomOut', 'zoomReset', 'quit'].some((a) => matchShortcut(ev, a)) ||
+          tabShortcutIndex(ev)
+        ) {
+          return false;
+        }
+        return true;
       }
       if (mod) {
         const k = ev.key.toLowerCase();
@@ -154,9 +201,6 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
       return true;
     });
 
-    const imagePaste = () => {
-      if (running()) pasteImage(ptyIdRef.current);
-    };
     const onPaste = (ev) => {
       const cd = ev.clipboardData;
       const hasImage =

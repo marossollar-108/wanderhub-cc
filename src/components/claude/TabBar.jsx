@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import ContextMenu from './ContextMenu.jsx';
 import InlineInput from './InlineInput.jsx';
+import { shortcutLabel } from '../../platform.js';
 
 const DRAG_THRESHOLD = 5;
 
@@ -201,7 +202,7 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions }) {
             )}
             <button
               className="claude-tab-close"
-              title="Zavrieť (Cmd+W)"
+              title={`Zavrieť (${shortcutLabel('closeTab')})`}
               aria-label="Zavrieť tab"
               onClick={(e) => {
                 e.stopPropagation();
@@ -213,7 +214,7 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions }) {
           </div>
         );
       })}
-      <button className="claude-tab-new" title="Nový tab (Cmd+T)" aria-label="Nový tab" onClick={actions.newTab}>
+      <button className="claude-tab-new" title={`Nový tab (${shortcutLabel('newTab')})`} aria-label="Nový tab" onClick={actions.newTab}>
         +
       </button>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}

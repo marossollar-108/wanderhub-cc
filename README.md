@@ -1,6 +1,6 @@
 # WanderHUB CC
 
-Malá desktopová appka pre macOS **len na Claude Code**: taby so sessionami, témy
+Malá desktopová appka pre **macOS a Linux (Ubuntu/GNOME)** **len na Claude Code**: taby so sessionami, témy
 terminálu, šablóny promptov a nastavenia účtu. Nič iné (žiadny bežný terminál,
 konzultácie ani prehliadač ako vo WanderHUB).
 
@@ -46,6 +46,53 @@ Prvý build trvá pár minút (kompiluje sa Rust), ďalšie sú rýchle.
 2. Cmd+T (alebo „+“) → vyber priečinok projektu → spustí sa Claude Code.
 3. Claude sa pri novom priečinku opýta, či mu dôveruješ. To potvrdzuješ ty.
 4. Hlavná appka používa **tvoj bežný účet z `~/.claude`**, takže nie je čo nastavovať.
+
+---
+
+## Inštalácia na Linux (Ubuntu / GNOME)
+
+Linux balíčky (`.deb` a AppImage) builduje **GitHub Actions** pri každom pushi kódu do
+`main` (workflow `.github/workflows/linux.yml`) a nahrá ich do priebežného releasu
+**`linux-latest`**. Na Ubuntu netreba Rust ani Node.
+
+### 1. Claude Code CLI
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash      # alebo podľa https://code.claude.com/docs/en/setup
+claude --version
+```
+
+### 2. Stiahnutie a inštalácia
+
+Repo je súkromné, takže na stiahnutie treba `gh` prihlásené tvojím GitHub účtom:
+
+```bash
+sudo apt install gh && gh auth login                # len raz
+gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.deb' --clobber
+sudo apt install ./WanderHUB*.deb
+```
+
+`apt` doinštaluje aj `xclip` a `wl-clipboard` (Claude Code cez ne číta obrázky zo
+schránky). Appku nájdeš v ponuke aplikácií ako **WanderHUB CC**.
+
+Bez inštalácie (AppImage):
+```bash
+gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.AppImage' --clobber
+chmod +x WanderHUB*.AppImage && ./WanderHUB*.AppImage
+```
+AppImage drž na trvalom mieste (napr. `~/Apps/`). Klony naň ukazujú.
+
+Release môžeš stiahnuť aj ručne: GitHub → repo → **Releases → linux-latest**.
+
+### 3. Rozdiely oproti Macu
+
+- **Klon** pre ďalšie predplatné nie je kópia appky, ale **spúšťač „CC <meno>“** v ponuke
+  aplikácií (`~/.local/share/applications/wanderhub-cc-<id>.desktop`) s vlastnou
+  ikonou. Postup v Nastaveniach je rovnaký ako nižšie.
+- **API kľúč** ide do **GNOME Keyring** (namiesto Keychainu).
+- **Skratky** sú s Ctrl+Shift (tabuľka v časti Ovládanie). Ctrl+C ostáva prerušením
+  v claude.
+- claude sa spúšťa cez tvoj `$SHELL` (bash/zsh); pri fish a pod. cez `/bin/bash`.
 
 ---
 
@@ -101,16 +148,17 @@ Klony v režime „Vlastné predplatné“ zdieľajú z `~/.claude` (cez symlink
 
 ## Ovládanie
 
-| skratka | čo robí |
-|---|---|
-| Cmd+T | nový tab |
-| Cmd+W | zavrieť tab (opýta sa, ak beží) |
-| Cmd+1 … Cmd+9 | prepnúť tab |
-| Cmd+= / Cmd+- / Cmd+0 | väčšie / menšie / pôvodné písmo |
-| Cmd+V s obrázkom v schránke | vloží obrázok do Claude |
-| pretiahnutie súboru do okna | vloží jeho cestu |
-| Shift+Enter | nový riadok v správe |
-| Cmd+Q | ukončiť (opýta sa, ak bežia sessiony) |
+| čo robí | macOS | Linux |
+|---|---|---|
+| nový tab | Cmd+T | Ctrl+Shift+T |
+| zavrieť tab (opýta sa, ak beží) | Cmd+W | Ctrl+Shift+W |
+| prepnúť tab | Cmd+1 … 9 | Alt+1 … 9 |
+| väčšie / menšie / pôvodné písmo | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| kopírovať výber | Cmd+C | Ctrl+Shift+C |
+| vložiť (obrázok zo schránky ide rovno do Claude) | Cmd+V | Ctrl+Shift+V |
+| nový riadok v správe | Shift+Enter | Shift+Enter |
+| ukončiť (opýta sa, ak bežia sessiony) | Cmd+Q | Ctrl+Shift+Q |
+| vložiť cestu k súboru | pretiahnuť súbor do okna | pretiahnuť súbor do okna |
 
 - **Témy terminálu:** Nastavenia → Vzhľad. 7 vstavaných; „Duplikovať“ → vlastná téma
   s editorom všetkých farieb, písma, výšky riadku a kurzora. Export/import ako JSON.
@@ -141,9 +189,13 @@ for app in /Applications/CC\ *.app; do
 done
 ```
 
-Klon pred tým zatvor. Po aktualizácii sa macOS môže raz opýtať na prístup ku
+Hlavnú appku aj klony pred tým zatvor (`npm run release` maže a prepisuje
+`/Applications/WanderHUB CC.app`). Po aktualizácii sa macOS môže raz opýtať na prístup ku
 Keychainu („wanderhub-cc“): daj **Vždy povoliť**. Appka je podpísaná len lokálne
 (ad-hoc), takže každý nový build vyzerá pre Keychain ako iná appka.
+
+**Linux:** stiahni a nainštaluj nový `.deb` rovnakými príkazmi ako pri inštalácii.
+Klony sú len spúšťače nainštalovanej appky, takže sa aktualizujú s ňou.
 
 ---
 
@@ -159,6 +211,9 @@ Keychainu („wanderhub-cc“): daj **Vždy povoliť**. Appka je podpísaná len
 
 - Hlavná appka má profil `main`. ID klonu je v `CC <meno>.app/Contents/Resources/profile.json`.
 - API kľúč: Keychain, položka `wanderhub-cc` / `<id-profilu>-api-key`.
+- **Linux:** to isté v `~/.local/share/com.wanderhub.cc/profiles/<id-profilu>/` (tam je aj
+  `profile.json` a `icon.png` klonu). Spúšťače klonov sú v
+  `~/.local/share/applications/wanderhub-cc-*.desktop`, API kľúč v GNOME Keyring.
 
 ### Odinštalovanie
 
@@ -204,8 +259,10 @@ src-tauri/src/
 Konvencie: komentáre a UI po slovensky, identifikátory anglicky, žiadne CDN.
 Viac v [`CLAUDE.md`](CLAUDE.md).
 
-**Platformy:** zatiaľ len macOS. Linux (Ubuntu/GNOME) je naplánovaný. Kód pre Mac je
-oddelený (`#[cfg(target_os = "macos")]`), viď sekciu „Platformy“ v spec.
+**Platformy:** macOS a Linux (Ubuntu/GNOME). Kód je oddelený cez
+`#[cfg(target_os = "macos")]` / `#[cfg(target_os = "linux")]` a `src/platform.js`,
+viď sekciu „Platformy“ v spec. Linux build: `npm run build:linux` (na Ubuntu s
+balíčkami zo `.github/workflows/linux.yml`) alebo GitHub Actions.
 
 ---
 

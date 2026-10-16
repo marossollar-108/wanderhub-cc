@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ptyKill, ptyWrite } from '../../api.js';
+import { isLinux, matchShortcut, tabShortcutIndex, shortcutLabel } from '../../platform.js';
 import { useAppState, updateState, getState } from '../../store.js';
 import { getTheme } from '../../terminal/themes.js';
 import TabBar from './TabBar.jsx';
@@ -220,23 +222,25 @@ export default function ClaudePanel({ isVisible }) {
       return z === s.settings.fontZoom ? s : { ...s, settings: { ...s.settings, fontZoom: z } };
     });
 
-  // --- klávesy (Cmd+T/W/1…9/zoom); Cmd+C a Shift+Enter rieši terminál ---
+  // --- klávesy (nový/zavrieť/prepnúť tab, zoom, ukončenie podľa platformy); kopírovanie, vkladanie a Shift+Enter rieši terminál ---
   const keyRef = useRef(null);
   keyRef.current = (e) => {
     if (!live.current.isVisible || live.current.dialog) return;
-    if (!e.metaKey || e.ctrlKey || e.altKey) return;
-    const k = e.key.toLowerCase();
+    const tabNo = tabShortcutIndex(e);
     let handled = true;
-    if (k === 't') setDialog({ type: 'new' });
-    else if (k === 'w') {
+    if (matchShortcut(e, 'newTab')) setDialog({ type: 'new' });
+    else if (matchShortcut(e, 'closeTab')) {
       if (live.current.activeId) requestClose(live.current.activeId);
-    } else if (/^[1-9]$/.test(k)) {
-      const t = live.current.tabs[Number(k) - 1];
+    } else if (tabNo) {
+      const t = live.current.tabs[tabNo - 1];
       if (t) select(t.id);
-    } else if (k === '=' || k === '+') changeZoom((z) => z + 1);
-    else if (k === '-') changeZoom((z) => z - 1);
-    else if (k === '0') changeZoom(() => 0);
-    else handled = false;
+    } else if (matchShortcut(e, 'zoomIn')) changeZoom((z) => z + 1);
+    else if (matchShortcut(e, 'zoomOut')) changeZoom((z) => z - 1);
+    else if (matchShortcut(e, 'zoomReset')) changeZoom(() => 0);
+    else if (isLinux && matchShortcut(e, 'quit')) {
+      // Rust premení zatvorenie okna na `close-requested`; potvrdenie rieši onQuit nižšie
+      getCurrentWindow().close().catch((err) => console.error('Zatvorenie okna zlyhalo:', err));
+    } else handled = false;
     if (handled) {
       e.preventDefault();
       e.stopPropagation();
@@ -349,7 +353,7 @@ export default function ClaudePanel({ isVisible }) {
             <button className="claude-btn big primary" onClick={() => setDialog({ type: 'new' })}>
               Nová Claude session
             </button>
-            <span className="claude-empty-hint">alebo Cmd+T</span>
+            <span className="claude-empty-hint">alebo {shortcutLabel('newTab')}</span>
           </div>
         )}
         {dropActive && <div className="claude-drop">Pusti sem obrázok alebo súbor</div>}

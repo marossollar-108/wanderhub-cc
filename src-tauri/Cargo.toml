@@ -23,7 +23,6 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 portable-pty = "0.9"
-keyring = { version = "3", features = ["apple-native"] }
 argon2 = "0.5"
 arboard = { version = "3", features = ["image-data"] }
 image = "0.25"
@@ -31,6 +30,16 @@ uuid = { version = "1", features = ["v4"] }
 dirs = "6"
 rand = "0.9"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Secret Service (GNOME Keyring) cez D-Bus; šifrovanie relácie čisto v Ruste (bez OpenSSL)
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+# Wayland schránka pre arboard (na X11 funguje default backend)
+arboard = { version = "3", features = ["image-data", "wayland-data-control"] }
+# rovnaká verzia ako v Cargo.lock (ťahá ju tauri/tao); na nastavenie prgname pred štartom GTK
+glib = "0.18"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

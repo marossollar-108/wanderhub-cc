@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { profileGet, profileClone, appOpen } from '../../api.js';
+import { isLinux } from '../../platform.js';
 import ColorSwatches from './ColorSwatches.jsx';
 
 /** „Vytvoriť appku pre ďalšie predplatné“ – klon .app s vlastným menom a farbou. */
 export default function CloneProfileBox({ onLockedOut }) {
   const [bundled, setBundled] = useState(null);
+  const [linux, setLinux] = useState(isLinux);
   const [name, setName] = useState('');
   const [color, setColor] = useState('#3B82F6');
   const [busy, setBusy] = useState(false);
@@ -14,7 +16,10 @@ export default function CloneProfileBox({ onLockedOut }) {
 
   useEffect(() => {
     profileGet()
-      .then((p) => setBundled(!!p.bundled))
+      .then((p) => {
+        setBundled(!!p.bundled);
+        if (p.platform) setLinux(p.platform === 'linux');
+      })
       .catch(() => setBundled(false));
   }, []);
 
@@ -49,8 +54,14 @@ export default function CloneProfileBox({ onLockedOut }) {
   return (
     <div className={`st-card${disabled ? ' st-disabled' : ''}`}>
       <h3 className="st-h3">Vytvoriť appku pre ďalšie predplatné</h3>
-      {disabled && <p className="st-msg err">Funguje len v nainštalovanej appke (npm run release).</p>}
-      <p className="st-hint">Vznikne samostatná appka v /Applications s vlastným menom, farbou a prihlásením.</p>
+      {disabled && <p className="st-msg err">Funguje len v nainštalovanej appke ({linux ? 'nainštaluj .deb balíček' : 'npm run release'}).</p>}
+      <p className="st-hint">
+        {linux
+          ? trimmed
+            ? `Vznikne spúšťač „CC ${trimmed}“ v ponuke aplikácií s vlastnou ikonou a prihlásením.`
+            : 'Vznikne spúšťač „CC <meno>“ v ponuke aplikácií s vlastnou ikonou a prihlásením.'
+          : 'Vznikne samostatná appka v /Applications s vlastným menom, farbou a prihlásením.'}
+      </p>
       <fieldset className="st-fieldset" disabled={disabled || busy}>
         <label className="st-field">
           <span className="st-field-label">Meno (1–24 znakov)</span>
@@ -72,7 +83,7 @@ export default function CloneProfileBox({ onLockedOut }) {
           <span className="st-msg ok">Hotovo ✓</span>
           <code className="st-code">{path}</code>
           <button className="st-btn small" onClick={open}>
-            Otvoriť
+            {linux ? 'Spustiť' : 'Otvoriť'}
           </button>
           {openError && <p className="st-msg err">{openError}</p>}
         </div>

@@ -1,4 +1,4 @@
-// Spúšťanie `claude` cez login zsh: skript, argumenty a prostredie procesu.
+// Spúšťanie `claude` cez login shell (macOS zsh, Linux $SHELL/bash): skript, argumenty a prostredie procesu.
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
@@ -17,7 +17,46 @@ exec claude "$@""#;
 pub const STRIPPED_ENV: [&str; 4] =
     ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"];
 
-/// Celý argv pre `/bin/zsh`: `-l -c SCRIPT claude <args…>`.
+/// Linux: `$SHELL`, ak je neprázdny a súbor existuje, inak `/bin/bash`.
+/// Existencia sa injektuje, aby sa dala logika testovať aj mimo Linuxu.
+pub fn choose_shell(shell_env: Option<&str>, exists: impl Fn(&Path) -> bool) -> String {
+    // SCRIPT je POSIX — fish, nu a pod. by ho nespustili, preto len známe POSIX shelly
+    const POSIX: [&str; 6] = ["bash", "zsh", "sh", "dash", "ksh", "mksh"];
+    match shell_env.map(str::trim) {
+        Some(sh)
+            if !sh.is_empty()
+                && exists(Path::new(sh))
+                && Path::new(sh).file_name().and_then(|n| n.to_str()).is_some_and(|n| POSIX.contains(&n)) =>
+        {
+            sh.to_string()
+        }
+        _ => "/bin/bash".into(),
+    }
+}
+
+/// Shell, cez ktorý beží SCRIPT: na macOS vždy `/bin/zsh`, na Linuxe viď `choose_shell`.
+pub fn login_shell() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        "/bin/zsh".into()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        choose_shell(std::env::var("SHELL").ok().as_deref(), |p| p.exists())
+    }
+}
+
+/// Doplnky PATH: macOS (Homebrew) alebo Linux (npm global), vždy `~/.local/bin` a `/usr/local/bin`.
+pub fn path_extras(home: &Path, linux: bool) -> Vec<String> {
+    let s = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
+    if linux {
+        vec![s(home.join(".local/bin")), s(home.join(".npm-global/bin")), "/usr/local/bin".into()]
+    } else {
+        vec![s(home.join(".local/bin")), "/opt/homebrew/bin".into(), "/usr/local/bin".into()]
+    }
+}
+
+/// Celý argv pre login shell: `-l -c SCRIPT claude <args…>`.
 pub fn zsh_argv(claude_args: &[String]) -> Vec<String> {
     let mut v = vec!["-l".to_string(), "-c".to_string(), SCRIPT.to_string(), "claude".to_string()];
     v.extend(claude_args.iter().cloned());
@@ -65,11 +104,7 @@ where
         .get("PATH")
         .map(|p| p.split(':').filter(|s| !s.is_empty()).map(String::from).collect())
         .unwrap_or_default();
-    for extra in [
-        home.join(".local/bin").to_string_lossy().into_owned(),
-        "/opt/homebrew/bin".to_string(),
-        "/usr/local/bin".to_string(),
-    ] {
+    for extra in path_extras(home, cfg!(target_os = "linux")) {
         if !parts.contains(&extra) {
             parts.push(extra);
         }
@@ -84,7 +119,7 @@ pub fn run_claude_capture(
     env: &BTreeMap<String, String>,
     timeout: Duration,
 ) -> Result<(String, bool), String> {
-    let mut child = Command::new("/bin/zsh")
+    let mut child = Command::new(login_shell())
         .args(zsh_argv(claude_args))
         .env_clear()
         .envs(env)
@@ -155,7 +190,10 @@ mod tests {
         assert_eq!(e["TERM"], "xterm-256color");
         assert_eq!(e["COLORTERM"], "truecolor");
         assert_eq!(e["LANG"], "en_US.UTF-8");
+        #[cfg(target_os = "macos")]
         assert_eq!(e["PATH"], "/usr/bin:/opt/homebrew/bin:/h/.local/bin:/usr/local/bin");
+        #[cfg(target_os = "linux")]
+        assert_eq!(e["PATH"], "/usr/bin:/opt/homebrew/bin:/h/.local/bin:/h/.npm-global/bin:/usr/local/bin");
     }
 
     #[test]
@@ -182,5 +220,25 @@ mod tests {
         assert_eq!(&a[4..], &["--dangerously-skip-permissions", "--session-id", "abc"]);
         assert_eq!(&zsh_argv(&session_args("abc", true))[5..], &["--resume", "abc"]);
         assert_eq!(&zsh_argv(&login_args())[4..], &["auth", "login"]);
+    }
+
+    #[test]
+    fn vyber_shellu() {
+        let all = |_: &Path| true;
+        let none = |_: &Path| false;
+        assert_eq!(choose_shell(Some("/usr/bin/zsh"), all), "/usr/bin/zsh");
+        assert_eq!(choose_shell(Some("/usr/bin/zsh"), none), "/bin/bash");
+        assert_eq!(choose_shell(Some(""), all), "/bin/bash");
+        assert_eq!(choose_shell(None, all), "/bin/bash");
+        assert_eq!(choose_shell(Some("/bin/dash"), |p| p == Path::new("/bin/dash")), "/bin/dash");
+        assert_eq!(choose_shell(Some("/usr/bin/fish"), all), "/bin/bash");
+        assert_eq!(choose_shell(Some("/usr/bin/nu"), all), "/bin/bash");
+    }
+
+    #[test]
+    fn doplnky_path() {
+        let h = Path::new("/h");
+        assert_eq!(path_extras(h, true), ["/h/.local/bin", "/h/.npm-global/bin", "/usr/local/bin"]);
+        assert_eq!(path_extras(h, false), ["/h/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]);
     }
 }

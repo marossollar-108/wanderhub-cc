@@ -1,4 +1,4 @@
-// Obrázky zo schránky: kontrola a uloženie ako PNG do `<data>/paste/`.
+// Schránka: obrázok (kontrola, uloženie ako PNG do `<data>/paste/`) a text.
 use crate::state::AppState;
 
 #[tauri::command]
@@ -23,4 +23,11 @@ pub fn clipboard_save_image(app: tauri::State<'_, AppState>) -> Result<Option<St
     let path = dir.join(name);
     rgba.save_with_format(&path, image::ImageFormat::Png).map_err(|e| format!("Uloženie obrázka zlyhalo: {e}"))?;
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Text zo schránky; prázdna schránka alebo obsah, ktorý nie je text → `None`.
+#[tauri::command]
+pub fn clipboard_read_text() -> Result<Option<String>, String> {
+    let mut cb = arboard::Clipboard::new().map_err(|_| "Schránka nie je dostupná.".to_string())?;
+    Ok(cb.get_text().ok().filter(|t| !t.is_empty()))
 }

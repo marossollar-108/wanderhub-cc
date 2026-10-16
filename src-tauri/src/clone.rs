@@ -1,9 +1,14 @@
-// Klonovanie profilu: kópia nainštalovanej .app s novým id, menom, ikonou a podpisom (len macOS).
+// Klonovanie profilu. macOS: kópia nainštalovanej .app s novým id, menom, ikonou a podpisom.
+// Linux: `.desktop` spúšťač nainštalovanej binárky s `--profile <id>` a vlastnou ikonou.
 use image::{imageops::FilterType, Rgba, RgbaImage};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
 use std::process::Command;
 
-use crate::profile::{app_bundle_path, make_profile_id, parse_hex_color, validate_clone_name, Profile};
+#[cfg(target_os = "macos")]
+use crate::profile::app_bundle_path;
+use crate::profile::{make_profile_id, parse_hex_color, validate_clone_name, Profile};
 use crate::secure::require_unlocked;
 use crate::state::AppState;
 
@@ -48,6 +53,7 @@ pub fn badge_icon(base: &RgbaImage, color: (u8, u8, u8)) -> RgbaImage {
 }
 
 /// Zoznam (názov súboru v .iconset, rozmer v px).
+#[cfg(target_os = "macos")]
 pub fn iconset_entries() -> Vec<(String, u32)> {
     let mut v = Vec::new();
     for s in [16u32, 32, 128, 256, 512] {
@@ -57,6 +63,7 @@ pub fn iconset_entries() -> Vec<(String, u32)> {
     v
 }
 
+#[cfg(target_os = "macos")]
 fn run(cmd: &mut Command, what: &str) -> Result<(), String> {
     let out = cmd.output().map_err(|e| format!("{what}: nepodarilo sa spustiť ({e})"))?;
     if out.status.success() {
@@ -67,6 +74,7 @@ fn run(cmd: &mut Command, what: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn make_icns(color: (u8, u8, u8), tmp: &Path) -> Result<PathBuf, String> {
     let base = image::load_from_memory(BASE_ICON).map_err(|e| format!("Základná ikona sa nedá načítať: {e}"))?.to_rgba8();
     let base = if base.dimensions() == (1024, 1024) { base } else { image::imageops::resize(&base, 1024, 1024, FilterType::Lanczos3) };
@@ -82,6 +90,7 @@ fn make_icns(color: (u8, u8, u8), tmp: &Path) -> Result<PathBuf, String> {
     Ok(icns)
 }
 
+#[cfg(target_os = "macos")]
 fn do_clone(source: &Path, name: &str, color_hex: &str) -> Result<String, String> {
     let name = validate_clone_name(name)?;
     let color = parse_hex_color(color_hex)?;
@@ -124,6 +133,7 @@ fn do_clone(source: &Path, name: &str, color_hex: &str) -> Result<String, String
     Ok(target.to_string_lossy().into_owned())
 }
 
+#[cfg(target_os = "macos")]
 #[tauri::command]
 pub async fn profile_clone(handle: tauri::AppHandle, name: String, color: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -139,9 +149,159 @@ pub async fn profile_clone(handle: tauri::AppHandle, name: String, color: String
     .map_err(|e| e.to_string())?
 }
 
+// ---------------------------------------------------------------------------------------------
+// Linux
+// ---------------------------------------------------------------------------------------------
+
+/// Hodnota pre kľúč `.desktop` súboru: `\` → `\\`, nové riadky a tabulátory escapnuté.
+pub fn desktop_escape(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    for c in v.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Argument v `Exec` v úvodzovkách podľa Desktop Entry spec: vnútri `"`, `` ` ``, `$` a `\`
+/// majú pred sebou `\`, `%` sa zdvojí (inak ide o field code).
+pub fn exec_quote(arg: &str) -> String {
+    let mut out = String::from("\"");
+    for c in arg.chars() {
+        match c {
+            '"' | '`' | '$' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '%' => out.push_str("%%"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Obsah `.desktop` súboru klonu (čistá funkcia, testuje sa na všetkých platformách).
+/// `name` je už validované (bez riadiacich znakov), `id` je `[a-z0-9-]`.
+pub fn desktop_entry(name: &str, exe: &str, id: &str, icon: &str) -> String {
+    let exec = format!("{} --profile {}", exec_quote(exe), id);
+    format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={}\nIcon={}\nStartupWMClass={}\nTerminal=false\nCategories=Development;\n",
+        desktop_escape(&format!("CC {name}")),
+        desktop_escape(&exec),
+        desktop_escape(icon),
+        crate::profile::gtk_app_id(id),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn do_clone_linux(exe: &Path, name: &str, color_hex: &str) -> Result<String, String> {
+    use std::io::Write;
+    let name = validate_clone_name(name)?;
+    let color = parse_hex_color(color_hex)?;
+    let id = make_profile_id(&name);
+    let root = crate::profile::stable_data_root().ok_or("Dátový priečinok sa nedá zistiť.")?;
+    let profile_dir = root.join("profiles").join(&id);
+    let apps_dir = dirs::data_dir().ok_or("Dátový priečinok sa nedá zistiť.")?.join("applications");
+    let desktop = apps_dir.join(format!("wanderhub-cc-{id}.desktop"));
+    if std::fs::symlink_metadata(&desktop).is_ok() {
+        return Err(format!("Spúšťač „CC {name}“ už existuje."));
+    }
+
+    let res = (|| -> Result<(), String> {
+        std::fs::create_dir_all(&profile_dir).map_err(|e| format!("Nepodarilo sa vytvoriť priečinok profilu: {e}"))?;
+        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string() };
+        std::fs::write(profile_dir.join("profile.json"), serde_json::to_vec_pretty(&profile).unwrap())
+            .map_err(|e| format!("Zápis profile.json zlyhal: {e}"))?;
+        let icon = profile_dir.join("icon.png");
+        let base = image::load_from_memory(BASE_ICON).map_err(|e| format!("Základná ikona sa nedá načítať: {e}"))?.to_rgba8();
+        let base = if base.dimensions() == (1024, 1024) { base } else { image::imageops::resize(&base, 1024, 1024, FilterType::Lanczos3) };
+        image::imageops::resize(&badge_icon(&base, color), 512, 512, FilterType::Lanczos3)
+            .save_with_format(&icon, image::ImageFormat::Png)
+            .map_err(|e| format!("Zápis ikony zlyhal: {e}"))?;
+        std::fs::create_dir_all(&apps_dir).map_err(|e| format!("Nepodarilo sa vytvoriť priečinok spúšťačov: {e}"))?;
+        let content = desktop_entry(&name, &exe.to_string_lossy(), &id, &icon.to_string_lossy());
+        // create_new: existujúci spúšťač sa nikdy neprepíše
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&desktop)
+            .map_err(|e| format!("Zápis spúšťača zlyhal: {e}"))?;
+        f.write_all(content.as_bytes()).map_err(|e| format!("Zápis spúšťača zlyhal: {e}"))?;
+        Ok(())
+    })();
+    if let Err(e) = res {
+        let _ = std::fs::remove_dir_all(&profile_dir);
+        let _ = std::fs::remove_file(&desktop);
+        return Err(e);
+    }
+    // chyba sa ignoruje (príkaz nemusí byť nainštalovaný, spúšťač funguje aj bez neho)
+    let _ = Command::new("update-desktop-database").arg(&apps_dir).output();
+    Ok(desktop.to_string_lossy().into_owned())
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn profile_clone(handle: tauri::AppHandle, name: String, color: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let app = handle.state::<AppState>();
+        require_unlocked(&app)?;
+        let current = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = linux_launch_exe(std::env::var("APPIMAGE").ok().as_deref(), &current, |p| p.exists())?;
+        do_clone_linux(&exe, &name, &color)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Binárka, na ktorú bude ukazovať spúšťač klonu. Z AppImage je `current_exe` dočasný
+/// `/tmp/.mount_*`, ktorý po zatvorení zmizne — preto trvalá cesta z `$APPIMAGE`.
+/// Dev build (v `target/`) sa neklonuje, rovnako ako na Macu.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linux_launch_exe(
+    appimage: Option<&str>,
+    current: &Path,
+    exists: impl Fn(&Path) -> bool,
+) -> Result<std::path::PathBuf, String> {
+    if let Some(a) = appimage.map(str::trim).filter(|a| !a.is_empty()) {
+        let p = Path::new(a);
+        if p.is_absolute() && exists(p) {
+            return Ok(p.to_path_buf());
+        }
+    }
+    if crate::profile::is_installed_exe(current) {
+        Ok(current.to_path_buf())
+    } else {
+        Err("Klonovať sa dá len z nainštalovanej appky (.deb alebo AppImage)".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_spustac_ukazuje_na_trvalu_binarku() {
+        let all = |_: &Path| true;
+        let mounted = Path::new("/tmp/.mount_WanderXy/usr/bin/wanderhub-cc");
+        assert_eq!(
+            linux_launch_exe(Some("/home/a/Apps/WanderHUB.AppImage"), mounted, all).unwrap(),
+            Path::new("/home/a/Apps/WanderHUB.AppImage")
+        );
+        assert_eq!(
+            linux_launch_exe(None, Path::new("/usr/bin/wanderhub-cc"), all).unwrap(),
+            Path::new("/usr/bin/wanderhub-cc")
+        );
+        assert!(linux_launch_exe(None, Path::new("/home/a/wanderhub-cc/src-tauri/target/release/wanderhub-cc"), all).is_err());
+        // neexistujúci $APPIMAGE sa ignoruje
+        assert!(linux_launch_exe(Some("/zmizlo.AppImage"), mounted, |_| false).is_ok());
+    }
 
     #[test]
     fn ikona_ma_kruh_vpravo_dole() {
@@ -155,6 +315,7 @@ mod tests {
         assert_eq!(edge.0[..3], [255, 255, 255]);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn iconset_ma_10_poloziek() {
         let e = iconset_entries();
@@ -167,5 +328,33 @@ mod tests {
     fn zakladna_ikona_je_1024() {
         let img = image::load_from_memory(BASE_ICON).unwrap();
         assert_eq!((img.width(), img.height()), (1024, 1024));
+    }
+
+    #[test]
+    fn desktop_obsah() {
+        let d = desktop_entry("Firma", "/opt/wanderhub-cc/bin/wanderhub-cc", "firma-1a2b", "/h/icon.png");
+        assert_eq!(
+            d,
+            "[Desktop Entry]\nType=Application\nName=CC Firma\n\
+             Exec=\"/opt/wanderhub-cc/bin/wanderhub-cc\" --profile firma-1a2b\nIcon=/h/icon.png\n\
+             StartupWMClass=com.wanderhub.cc.firma-1a2b\nTerminal=false\nCategories=Development;\n"
+        );
+    }
+
+    #[test]
+    fn desktop_escapovanie() {
+        // Exec: najprv úvodzovky podľa spec, potom zdvojenie `\` na úrovni .desktop reťazca
+        let d = desktop_entry("A\\B", "/h/a b/$x\"y`z\\w%p", "x-1", "/i\\c.png");
+        assert!(d.contains(r"Name=CC A\\B"), "{d}");
+        assert!(d.contains(r#"Exec="/h/a b/\\$x\\"y\\`z\\\\w%%p" --profile x-1"#), "{d}");
+        assert!(d.contains(r"Icon=/i\\c.png"), "{d}");
+        assert_eq!(exec_quote("a\"b"), "\"a\\\"b\"");
+        assert_eq!(desktop_escape("a\nb"), "a\\nb");
+    }
+
+    #[test]
+    fn desktop_wm_class_cislo_na_zaciatku() {
+        let d = desktop_entry("R", "/x", "2024-ab12", "/i.png");
+        assert!(d.contains("StartupWMClass=com.wanderhub.cc.p2024-ab12\n"));
     }
 }

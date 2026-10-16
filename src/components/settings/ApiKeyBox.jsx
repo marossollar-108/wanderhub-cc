@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { apiKeySet } from '../../api.js';
+import { isLinux } from '../../platform.js';
 
 /** API kľúč: po uložení sa hodnota nikdy nezobrazí, len stav „uložený ✓“. */
 export default function ApiKeyBox({ apiKeyIsSet, onChanged, onLockedOut }) {
@@ -51,7 +52,7 @@ export default function ApiKeyBox({ apiKeyIsSet, onChanged, onLockedOut }) {
           </button>
         )}
       </form>
-      <p className="st-hint">Kľúč sa ukladá do Keychainu macOS, nie do súborov appky. Použije sa v režime „API kľúč“.</p>
+      <p className="st-hint">Kľúč sa ukladá do {isLinux ? 'GNOME Keyringu' : 'Keychainu macOS'}, nie do súborov appky. Použije sa v režime „API kľúč“.</p>
       {error && <p className="st-msg err">{error}</p>}
     </div>
   );
