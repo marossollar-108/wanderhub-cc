@@ -1,0 +1,102 @@
+// Modulový store s netajným stavom appky (obsah state.json).
+// `updateState` je immutable, uloženie je debounced (500 ms).
+import { useSyncExternalStore } from 'react';
+import { stateLoad, stateSave } from './api.js';
+
+const SAVE_DELAY_MS = 500;
+
+export function defaultState() {
+  return {
+    version: 1,
+    settings: {
+      baseDir: '~/Documents/GitHub', // "~" rozbaľuje Rust
+      appTheme: 'system', // system | light | dark
+      terminalThemeId: 'wh-dark',
+      fontZoom: 0, // pripočíta sa k font.size témy
+      restoreSessions: true,
+      shareClaudeSetup: true,
+      showTemplateBar: true,
+    },
+    terminalThemes: [],
+    templates: [],
+    tabs: [],
+    activeTabId: null,
+    groups: [],
+  };
+}
+
+let state = defaultState();
+let dirty = false;
+let timer = null;
+const listeners = new Set();
+
+const arr = (v, fallback) => (Array.isArray(v) ? v : fallback);
+
+/** Doplní chýbajúce kľúče defaultmi (nové verzie appky pridávajú nastavenia). */
+function withDefaults(loaded) {
+  const d = defaultState();
+  const l = loaded && typeof loaded === 'object' ? loaded : {};
+  return {
+    ...d,
+    ...l,
+    settings: { ...d.settings, ...(l.settings || {}) },
+    terminalThemes: arr(l.terminalThemes, d.terminalThemes),
+    templates: arr(l.templates, d.templates),
+    tabs: arr(l.tabs, d.tabs),
+    groups: arr(l.groups, d.groups),
+  };
+}
+
+export async function initStore() {
+  let loaded = {};
+  try {
+    loaded = await stateLoad();
+  } catch (e) {
+    console.error('Načítanie stavu zlyhalo, používam defaulty:', e);
+  }
+  state = withDefaults(loaded);
+  emit();
+}
+
+function emit() {
+  listeners.forEach((l) => l());
+}
+
+function subscribe(l) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function getState() {
+  return state;
+}
+
+/** `selector` musí vracať stabilnú referenciu (časť stavu), nie nový objekt pri každom volaní. */
+export function useAppState(selector = (s) => s) {
+  return useSyncExternalStore(subscribe, () => selector(state));
+}
+
+/** `fn(prev)` vráti NOVÝ stav (immutable); undefined alebo ten istý objekt = bez zmeny. */
+export function updateState(fn) {
+  const next = fn(state);
+  if (!next || next === state) return;
+  state = next;
+  dirty = true;
+  emit();
+  clearTimeout(timer);
+  timer = setTimeout(flushSave, SAVE_DELAY_MS);
+}
+
+/** Uloží hneď (pred zatvorením appky). Bez zmien nerobí nič. */
+export async function flushSave() {
+  clearTimeout(timer);
+  timer = null;
+  if (!dirty) return;
+  dirty = false;
+  try {
+    await stateSave(state);
+  } catch (e) {
+    dirty = true;
+    console.error('Uloženie stavu zlyhalo:', e);
+  }
+}

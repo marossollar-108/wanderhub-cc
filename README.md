@@ -1,0 +1,217 @@
+# WanderHUB CC
+
+Malá desktopová appka pre macOS **len na Claude Code**: taby so sessionami, témy
+terminálu, šablóny promptov a nastavenia účtu. Nič iné (žiadny bežný terminál,
+konzultácie ani prehliadač ako vo WanderHUB).
+
+**Jedna appka = jedno predplatné.** Z hlavnej appky si jedným kliknutím vytvoríš
+ďalšie (`CC Firma.app`, `CC Teatro.app`, …). Každá má vlastné prihlásenie, farbu
+v Docku, taby aj PIN a bežia naraz vedľa seba.
+
+- Tauri v2 (Rust) + React 18 + xterm.js 5.5 s WebGL vykresľovaním
+- `.app` má ~7 MB
+- Technický kontrakt (príkazy, dáta, správanie): [`docs/spec.md`](docs/spec.md)
+
+---
+
+## Inštalácia na Mac
+
+### 1. Požiadavky (raz na počítač)
+
+| čo | ako overiť | ako nainštalovať |
+|---|---|---|
+| Xcode Command Line Tools | `xcode-select -p` | `xcode-select --install` |
+| Node.js 20+ | `node -v` | https://nodejs.org alebo `brew install node` |
+| Rust | `cargo -V` | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh -s -- -y` a potom otvor nový terminál |
+| Claude Code CLI | `claude --version` | https://code.claude.com/docs/en/setup |
+
+`claude` musí byť dostupný v **login shelli** (`zsh -l`). Appka ho spúšťa práve tak.
+
+### 2. Stiahnutie a build
+
+```bash
+cd ~/Documents/GitHub
+git clone git@github.com:marossollar-108/wanderhub-cc.git
+cd wanderhub-cc
+npm install
+npm run release
+```
+
+`npm run release` zbuildí appku a nainštaluje ju ako **`/Applications/WanderHUB CC.app`**.
+Prvý build trvá pár minút (kompiluje sa Rust), ďalšie sú rýchle.
+
+### 3. Prvé spustenie
+
+1. Otvor **WanderHUB CC** z Applications alebo cez Spotlight.
+2. Cmd+T (alebo „+“) → vyber priečinok projektu → spustí sa Claude Code.
+3. Claude sa pri novom priečinku opýta, či mu dôveruješ. To potvrdzuješ ty.
+4. Hlavná appka používa **tvoj bežný účet z `~/.claude`**, takže nie je čo nastavovať.
+
+---
+
+## Ďalšie predplatné = klon appky
+
+1. V hlavnej appke: **Nastavenia → Účet a predplatné 🔒**.
+2. Pri prvom otvorení si nastav **PIN** (4–8 číslic). Sekcia sa ním odomyká.
+3. Dole v **„Vytvoriť appku pre ďalšie predplatné“** zadaj meno (napr. `Firma`;
+   predponu „CC“ nepíš, appka ju pridá sama) a farbu.
+4. Vznikne **`/Applications/CC Firma.app`** s farebnou bodkou na ikone. Klikni „Otvoriť“.
+5. V novej appke: Nastavenia → Účet → **nastav jej vlastný PIN**. Každá appka má svoj.
+6. Režim je už vopred **„Vlastné predplatné“**. Klikni **„Prihlásiť sa“**: otvorí sa tab
+   „Prihlásenie“ a prehliadač.
+7. ⚠️ **Prehliadač musí byť prihlásený tým druhým účtom.** Ak si na claude.ai prihlásená
+   hlavným účtom, pred potvrdením sa odhlás, alebo skopíruj odkaz z tabu „Prihlásenie“
+   do anonymného okna.
+8. Over cez **„Skontrolovať prihlásenie“**, že ukazuje správny e-mail.
+
+### Režimy účtu
+
+| režim | čo použije | kedy |
+|---|---|---|
+| **Hlavný účet** | `~/.claude` a existujúce prihlásenie | hlavná appka |
+| **Vlastné predplatné** | samostatný priečinok Claude Code len pre túto appku; prihlásenie je oddelené | klony |
+| **API kľúč** | Anthropic API kľúč z Keychainu, platí sa podľa spotreby | voliteľne |
+
+- Zmena režimu platí pre **nové** taby. Otvorené taby bežia ďalej po starom.
+- API kľúč sa ukladá do **Keychainu macOS**, nikdy do súborov appky. Pri prvom tabe
+  sa claude raz opýta, či ho smie použiť.
+
+### Čo majú appky spoločné a čo nie
+
+Klony v režime „Vlastné predplatné“ zdieľajú z `~/.claude` (cez symlinky) tvoje
+`CLAUDE.md`, `rules`, `skills`, `agents`, `commands`, `hooks`, `settings.json`,
+`plugins`, `themes` a `projects` (história konverzácií a pamäť). Oddelené ostáva
+**prihlásenie** (`.claude.json` a Keychain). Vypína sa to v Nastavenia → Všeobecné →
+„Zdieľať moje pravidlá…“.
+
+---
+
+## Pokračovanie po zatvorení alebo páde
+
+- Taby, skupiny, témy, šablóny a nastavenia sa ukladajú priebežne (do pol sekundy).
+- Konverzáciu si Claude Code zapisuje sám po každej správe.
+- Po otvorení appky sa taby obnovia. Kliknutím na tab sa spustí `claude --resume <id>`
+  a konverzácia pokračuje aj s históriou.
+- Stratí sa len rozpísaný neodoslaný text a práve bežiaca odpoveď.
+- Vypína sa to v Nastavenia → Všeobecné → „Po reštarte obnoviť konverzácie“.
+- Záchrana mimo appky: v priečinku projektu `claude --resume` (pozor, beží pod
+  hlavným účtom).
+
+---
+
+## Ovládanie
+
+| skratka | čo robí |
+|---|---|
+| Cmd+T | nový tab |
+| Cmd+W | zavrieť tab (opýta sa, ak beží) |
+| Cmd+1 … Cmd+9 | prepnúť tab |
+| Cmd+= / Cmd+- / Cmd+0 | väčšie / menšie / pôvodné písmo |
+| Cmd+V s obrázkom v schránke | vloží obrázok do Claude |
+| pretiahnutie súboru do okna | vloží jeho cestu |
+| Shift+Enter | nový riadok v správe |
+| Cmd+Q | ukončiť (opýta sa, ak bežia sessiony) |
+
+- **Témy terminálu:** Nastavenia → Vzhľad. 7 vstavaných; „Duplikovať“ → vlastná téma
+  s editorom všetkých farieb, písma, výšky riadku a kurzora. Export/import ako JSON.
+- **Šablóny promptov:** Nastavenia → Šablóny. „Vložiť“ dá text do políčka,
+  „Odoslať“ ho rovno pošle. Zobrazujú sa ako čipy pod terminálom.
+- **Taby:** dvojklik = premenovať, pravý klik = farba / skupina / zavrieť,
+  ťahaním sa mení poradie.
+
+---
+
+## Aktualizácia
+
+```bash
+cd ~/Documents/GitHub/wanderhub-cc
+git pull
+npm install
+npm run release        # prepíše /Applications/WanderHUB CC.app
+```
+
+**Klony sa samy neaktualizujú.** Sú to kópie appky z chvíle, keď vznikli.
+**Nevytváraj ich nanovo**: nový klon dostane nové ID a prišiel by o prihlásenie, PIN aj taby.
+Namiesto toho do nich skopíruj nový spustiteľný súbor (profil, meno aj ikona ostanú):
+
+```bash
+for app in /Applications/CC\ *.app; do
+  cp "/Applications/WanderHUB CC.app/Contents/MacOS/wanderhub-cc" "$app/Contents/MacOS/wanderhub-cc"
+  xattr -cr "$app" && codesign --force --deep --sign - "$app"
+done
+```
+
+Klon pred tým zatvor. Po aktualizácii sa macOS môže raz opýtať na prístup ku
+Keychainu („wanderhub-cc“): daj **Vždy povoliť**. Appka je podpísaná len lokálne
+(ad-hoc), takže každý nový build vyzerá pre Keychain ako iná appka.
+
+---
+
+## Kde sú dáta
+
+```
+~/Library/Application Support/com.wanderhub.cc/profiles/<id-profilu>/
+  state.json      taby, skupiny, témy, šablóny, nastavenia
+  .secure.json    hash PINu a režim účtu (práva 0600)
+  claude/         samostatný priečinok Claude Code (režim Vlastné predplatné / API)
+  paste/          obrázky zo schránky (záložná cesta)
+```
+
+- Hlavná appka má profil `main`. ID klonu je v `CC <meno>.app/Contents/Resources/profile.json`.
+- API kľúč: Keychain, položka `wanderhub-cc` / `<id-profilu>-api-key`.
+
+### Odinštalovanie
+
+1. Zmaž appky z `/Applications` (`WanderHUB CC.app`, `CC *.app`).
+2. Voliteľne zmaž aj dáta: `~/Library/Application Support/com.wanderhub.cc/`.
+   Tým sa zmažú aj prihlásenia klonov. `~/.claude` hlavného účtu ostane nedotknuté.
+
+---
+
+## Riešenie problémov
+
+| problém | čo s tým |
+|---|---|
+| Tab hneď skončí „Session skončila“ | `zsh -l -c 'claude --version'` v termináli: ak nefunguje, `claude` nie je v PATH login shellu |
+| Cmd+V nevloží obrázok | nahlás to. Záložné riešenie (uloženie do súboru a vloženie cesty) je pripravené v `src/components/claude/pasteImage.js` |
+| Klon sa prihlásil zlým účtom | v klone „Odhlásiť“, v prehliadači sa prepni na správny účet a „Prihlásiť sa“ znova |
+| Zabudnutý PIN | zmaž `.secure.json` daného profilu. PIN sa nastaví nanovo; režim treba zvoliť znova, prihlásenie ostane |
+| „Klonovať sa dá len z nainštalovanej appky“ | klonuj z `/Applications/WanderHUB CC.app`, nie z `npm run tauri dev` |
+
+---
+
+## Vývoj
+
+```bash
+npm run tauri dev                               # vývoj s oknom (profil main)
+npx vite build                                  # kontrola frontendu
+cd src-tauri && cargo test                      # unit testy backendu
+cd src-tauri && cargo run --example smoke       # spustí claude --version cez PTY
+```
+
+```
+src/
+  api.js, store.js            Tauri príkazy a stav appky
+  terminal/                   témy a továreň na xterm
+  components/claude/          taby, terminál, šablóny, drag & drop
+  components/settings/        vzhľad, šablóny, všeobecné, účet (PIN)
+src-tauri/src/
+  pty.rs, shell.rs            spúšťanie claude v PTY
+  account.rs, secure.rs       režimy účtu, symlinky, PIN, Keychain
+  profile.rs, clone.rs        profil appky a klonovanie .app
+```
+
+Konvencie: komentáre a UI po slovensky, identifikátory anglicky, žiadne CDN.
+Viac v [`CLAUDE.md`](CLAUDE.md).
+
+**Platformy:** zatiaľ len macOS. Linux (Ubuntu/GNOME) je naplánovaný. Kód pre Mac je
+oddelený (`#[cfg(target_os = "macos")]`), viď sekciu „Platformy“ v spec.
+
+---
+
+## Používanie účtov
+
+Appka spúšťa oficiálne Claude Code CLI a každý účet sa prihlasuje sám za seba.
+Je určená na osobné použitie s vlastnými účtami. Podľa podmienok Anthropic sa
+prístup k účtu nesmie zdieľať s inými ľuďmi a ďalší účet nesmie slúžiť ako náhrada
+zablokovaného účtu.

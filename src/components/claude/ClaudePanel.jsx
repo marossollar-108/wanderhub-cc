@@ -1,0 +1,383 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { ptyKill, ptyWrite } from '../../api.js';
+import { useAppState, updateState, getState } from '../../store.js';
+import { getTheme } from '../../terminal/themes.js';
+import TabBar from './TabBar.jsx';
+import TerminalView from './TerminalView.jsx';
+import TemplateBar from './TemplateBar.jsx';
+import NewTabDialog from './NewTabDialog.jsx';
+import ConfirmDialog from './ConfirmDialog.jsx';
+import Toast from './Toast.jsx';
+import {
+  ZOOM_MAX,
+  ZOOM_MIN,
+  bracketed,
+  escapePath,
+  moveTabNear,
+  moveTabToGroupEnd,
+  newId,
+  withTabs,
+} from './tabLogic.js';
+
+const LOGIN_LABEL = 'Prihlásenie';
+
+export default function ClaudePanel({ isVisible }) {
+  const storeTabs = useAppState((s) => s.tabs);
+  const groups = useAppState((s) => s.groups);
+  const settings = useAppState((s) => s.settings);
+  const customThemes = useAppState((s) => s.terminalThemes);
+  const templates = useAppState((s) => s.templates);
+
+  const [loginTabs, setLoginTabs] = useState([]); // v store sa neukladajú
+  const [activeId, setActiveId] = useState(() => {
+    const s = getState();
+    return s.tabs.some((t) => t.id === s.activeTabId) ? s.activeTabId : s.tabs[0]?.id ?? null;
+  });
+  const [runtime, setRuntime] = useState({}); // tabId -> { status, ptyId }
+  const [dialog, setDialog] = useState(null);
+  const [dropActive, setDropActive] = useState(false);
+  const [host, setHost] = useState(null);
+
+  const runtimeRef = useRef({});
+  const apisRef = useRef({}); // tabId -> { focus, ptyId }
+
+  const tabs = useMemo(() => [...storeTabs, ...loginTabs], [storeTabs, loginTabs]);
+  const theme = useMemo(
+    () => getTheme({ terminalThemes: customThemes }, settings.terminalThemeId),
+    [customThemes, settings.terminalThemeId],
+  );
+
+  // Najnovší stav pre handlery registrované raz (okno, udalosti)
+  const live = useRef({});
+  live.current = { tabs, activeId, isVisible, dialog };
+
+  useEffect(() => {
+    setHost(document.getElementById('topbar-center'));
+  }, []);
+
+  // Aktívny tab musí existovať
+  useEffect(() => {
+    if (tabs.length === 0) {
+      if (activeId !== null) setActiveId(null);
+    } else if (!tabs.some((t) => t.id === activeId)) {
+      setActiveId(tabs[0].id);
+    }
+  }, [tabs, activeId]);
+
+  // --- runtime stav sessionov ---
+  const onRuntime = useCallback((tabId, patch) => {
+    runtimeRef.current = { ...runtimeRef.current, [tabId]: { ...runtimeRef.current[tabId], ...patch } };
+    setRuntime(runtimeRef.current);
+  }, []);
+
+  const onSessionId = useCallback((tabId, sessionId) => {
+    updateState((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, sessionId } : t)) }));
+  }, []);
+
+  const registerApi = useCallback((tabId, api) => {
+    if (api) apisRef.current[tabId] = api;
+    else delete apisRef.current[tabId];
+  }, []);
+
+  const runningCount = () => Object.values(runtimeRef.current).filter((r) => r.status === 'running').length;
+
+  // --- taby ---
+  const select = useCallback((id) => {
+    setActiveId(id);
+    if (getState().tabs.some((t) => t.id === id)) {
+      updateState((s) => (s.activeTabId === id ? s : { ...s, activeTabId: id }));
+    }
+    window.dispatchEvent(new CustomEvent('whcc:show-claude'));
+  }, []);
+
+  const patchTab = useCallback((id, patch) => {
+    setLoginTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    updateState((s) =>
+      s.tabs.some((t) => t.id === id) ? { ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)) } : s,
+    );
+  }, []);
+
+  const createTab = ({ folder, label, color }) => {
+    const id = newId('tab');
+    updateState((s) => ({
+      ...s,
+      activeTabId: id,
+      tabs: [...s.tabs, { id, label, color: color || null, folder: folder || '', groupId: null, sessionId: null }],
+    }));
+    setActiveId(id);
+    setDialog(null);
+  };
+
+  const openLoginTab = useCallback(() => {
+    const existing = live.current.tabs.find((t) => t.kind === 'login');
+    if (existing) {
+      setActiveId(existing.id);
+      return;
+    }
+    const id = newId('login');
+    setLoginTabs((prev) => [...prev, { id, kind: 'login', label: LOGIN_LABEL, color: null, folder: '', groupId: null }]);
+    setActiveId(id);
+  }, []);
+
+  const doClose = (id) => {
+    const rt = runtimeRef.current[id];
+    if (rt?.ptyId && (rt.status === 'running' || rt.status === 'starting')) ptyKill(rt.ptyId).catch(() => {});
+    const list = live.current.tabs;
+    const idx = list.findIndex((t) => t.id === id);
+    if (live.current.activeId === id) {
+      const rest = list.filter((t) => t.id !== id);
+      const next = rest[Math.min(idx, rest.length - 1)] || null;
+      setActiveId(next ? next.id : null);
+      if (next && getState().tabs.some((t) => t.id === next.id)) {
+        updateState((s) => ({ ...s, activeTabId: next.id }));
+      }
+    }
+    setLoginTabs((prev) => prev.filter((t) => t.id !== id));
+    updateState((s) => {
+      if (!s.tabs.some((t) => t.id === id)) return s;
+      const next = withTabs(
+        s,
+        s.tabs.filter((t) => t.id !== id),
+      );
+      return s.activeTabId === id ? { ...next, activeTabId: null } : next;
+    });
+    const { [id]: _removed, ...rest } = runtimeRef.current;
+    runtimeRef.current = rest;
+    setRuntime(rest);
+  };
+
+  const requestClose = (id) => {
+    const tab = live.current.tabs.find((t) => t.id === id);
+    if (!tab) return;
+    if (runtimeRef.current[id]?.status === 'running') {
+      setDialog({
+        type: 'confirm',
+        title: 'Zavrieť tab?',
+        message: `„${tab.label}“ ešte beží. Zavrieť tab a ukončiť session?`,
+        confirmLabel: 'Zavrieť',
+        danger: true,
+        onConfirm: () => {
+          setDialog(null);
+          doClose(id);
+        },
+      });
+    } else {
+      doClose(id);
+    }
+  };
+
+  // --- skupiny a ťahanie ---
+  const groupActions = {
+    assignGroup: (tabId, groupId) =>
+      updateState((s) =>
+        withTabs(s, s.tabs.map((t) => (t.id === tabId ? { ...t, groupId: groupId || null } : t))),
+      ),
+    newGroupFromTab: (tabId) => {
+      const id = newId('grp');
+      updateState((s) =>
+        withTabs(
+          s,
+          s.tabs.map((t) => (t.id === tabId ? { ...t, groupId: id } : t)),
+          [...s.groups, { id, name: `Skupina ${s.groups.length + 1}`, color: null, collapsed: false }],
+        ),
+      );
+      return id;
+    },
+    renameGroup: (id, name) => {
+      const n = name.trim();
+      if (!n) return;
+      updateState((s) => ({ ...s, groups: s.groups.map((g) => (g.id === id ? { ...g, name: n } : g)) }));
+    },
+    setGroupColor: (id, color) =>
+      updateState((s) => ({ ...s, groups: s.groups.map((g) => (g.id === id ? { ...g, color } : g)) })),
+    toggleGroup: (id) =>
+      updateState((s) => ({
+        ...s,
+        groups: s.groups.map((g) => (g.id === id ? { ...g, collapsed: !g.collapsed } : g)),
+      })),
+    dissolveGroup: (id) =>
+      updateState((s) => withTabs(s, s.tabs.map((t) => (t.groupId === id ? { ...t, groupId: null } : t)))),
+    moveTab: (dragged, target, side) => updateState((s) => withTabs(s, moveTabNear(s.tabs, dragged, target, side))),
+    dropOnGroup: (dragged, groupId) => updateState((s) => withTabs(s, moveTabToGroupEnd(s.tabs, dragged, groupId))),
+    dropToEnd: (dragged) => updateState((s) => withTabs(s, moveTabToGroupEnd(s.tabs, dragged, null))),
+  };
+
+  const barActions = {
+    ...groupActions,
+    select,
+    close: requestClose,
+    newTab: () => setDialog({ type: 'new' }),
+    renameTab: (id, label) => label.trim() && patchTab(id, { label: label.trim() }),
+    setTabColor: (id, color) => patchTab(id, { color }),
+  };
+
+  // --- zoom ---
+  const changeZoom = (fn) =>
+    updateState((s) => {
+      const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, fn(s.settings.fontZoom || 0)));
+      return z === s.settings.fontZoom ? s : { ...s, settings: { ...s.settings, fontZoom: z } };
+    });
+
+  // --- klávesy (Cmd+T/W/1…9/zoom); Cmd+C a Shift+Enter rieši terminál ---
+  const keyRef = useRef(null);
+  keyRef.current = (e) => {
+    if (!live.current.isVisible || live.current.dialog) return;
+    if (!e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    let handled = true;
+    if (k === 't') setDialog({ type: 'new' });
+    else if (k === 'w') {
+      if (live.current.activeId) requestClose(live.current.activeId);
+    } else if (/^[1-9]$/.test(k)) {
+      const t = live.current.tabs[Number(k) - 1];
+      if (t) select(t.id);
+    } else if (k === '=' || k === '+') changeZoom((z) => z + 1);
+    else if (k === '-') changeZoom((z) => z - 1);
+    else if (k === '0') changeZoom(() => 0);
+    else handled = false;
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  useEffect(() => {
+    const onKey = (e) => keyRef.current(e);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  // --- udalosti z App ---
+  useEffect(() => {
+    const onLogin = () => openLoginTab();
+    const onQuit = (e) => {
+      const n = runningCount();
+      if (n === 0) return;
+      e.preventDefault();
+      setDialog({
+        type: 'confirm',
+        title: 'Ukončiť appku?',
+        message: `Beží ${n} session. Ukončiť?`,
+        confirmLabel: 'Ukončiť',
+        danger: true,
+        onConfirm: () => {
+          setDialog(null);
+          e.detail.quit();
+        },
+      });
+    };
+    window.addEventListener('whcc:open-login-tab', onLogin);
+    window.addEventListener('whcc:confirm-quit', onQuit);
+    return () => {
+      window.removeEventListener('whcc:open-login-tab', onLogin);
+      window.removeEventListener('whcc:confirm-quit', onQuit);
+    };
+  }, [openLoginTab]);
+
+  // --- drag & drop súborov do aktívneho tabu ---
+  useEffect(() => {
+    let unlisten = null;
+    let cancelled = false;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const p = event.payload;
+        if (!live.current.isVisible) return;
+        if (p.type === 'enter' || p.type === 'over') {
+          setDropActive(true);
+        } else if (p.type === 'drop') {
+          setDropActive(false);
+          const id = live.current.activeId;
+          const rt = runtimeRef.current[id];
+          if (!id || rt?.status !== 'running' || !p.paths?.length) return;
+          const text = p.paths.map(escapePath).join(' ');
+          ptyWrite(rt.ptyId, bracketed(text)).catch(() => {});
+          apisRef.current[id]?.focus();
+        } else {
+          setDropActive(false);
+        }
+      })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch((e) => console.error('Drag & drop nie je dostupný:', e));
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // --- šablóny ---
+  const activeRuntime = activeId ? runtime[activeId] : null;
+  const activeRunning = activeRuntime?.status === 'running';
+  const runTemplate = (tpl) => {
+    if (!activeRunning) return;
+    const ptyId = activeRuntime.ptyId;
+    ptyWrite(ptyId, bracketed(tpl.content)).catch(() => {});
+    if (tpl.mode === 'send') {
+      // Enter až po vložení, nech ho claude nezlúči s pastom
+      setTimeout(() => ptyWrite(ptyId, '\r').catch(() => {}), 80);
+    }
+    apisRef.current[activeId]?.focus();
+  };
+
+  return (
+    <div className="claude-panel">
+      {host &&
+        createPortal(
+          <TabBar tabs={tabs} groups={groups} activeId={activeId} runtime={runtime} actions={barActions} />,
+          host,
+        )}
+
+      <div className="claude-terms">
+        {tabs.map((t) => (
+          <TerminalView
+            key={t.id}
+            tab={t}
+            shown={isVisible && t.id === activeId}
+            theme={theme}
+            fontZoom={settings.fontZoom}
+            restoreSessions={settings.restoreSessions}
+            onRuntime={onRuntime}
+            onSessionId={onSessionId}
+            registerApi={registerApi}
+          />
+        ))}
+        {tabs.length === 0 && (
+          <div className="claude-empty">
+            <button className="claude-btn big primary" onClick={() => setDialog({ type: 'new' })}>
+              Nová Claude session
+            </button>
+            <span className="claude-empty-hint">alebo Cmd+T</span>
+          </div>
+        )}
+        {dropActive && <div className="claude-drop">Pusti sem obrázok alebo súbor</div>}
+      </div>
+
+      {settings.showTemplateBar && tabs.length > 0 && (
+        <TemplateBar templates={templates} disabled={!activeRunning} onRun={runTemplate} />
+      )}
+
+      <Toast />
+
+      {dialog?.type === 'new' && (
+        <NewTabDialog
+          baseDir={settings.baseDir}
+          onCreate={createTab}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+      {dialog?.type === 'confirm' && (
+        <ConfirmDialog
+          title={dialog.title}
+          message={dialog.message}
+          confirmLabel={dialog.confirmLabel}
+          danger={dialog.danger}
+          onConfirm={dialog.onConfirm}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,222 @@
+import { useRef, useState } from 'react';
+import ContextMenu from './ContextMenu.jsx';
+import InlineInput from './InlineInput.jsx';
+
+const DRAG_THRESHOLD = 5;
+
+/**
+ * Lišta tabov a skupín (renderuje sa portálom do #topbar-center).
+ * Ťahanie je na pointer eventoch, nie HTML5 drag&drop – okno má zapnutý
+ * dragDropEnabled (kvôli pusteniu súborov) a ten HTML5 DnD v webview kazí.
+ */
+export default function TabBar({ tabs, groups, activeId, runtime, actions }) {
+  const [editingTab, setEditingTab] = useState(null);
+  const [editingGroup, setEditingGroup] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const [drag, setDrag] = useState(null); // { id, over: {kind, id, side} | null }
+  const dragRef = useRef(null);
+  const suppressClickRef = useRef(false);
+
+  const groupById = (id) => groups.find((g) => g.id === id);
+
+  // --- ťahanie ---
+  const findOver = (ev, draggedId) => {
+    const el = document.elementFromPoint(ev.clientX, ev.clientY);
+    if (!el) return null;
+    const tabEl = el.closest('[data-tab-id][data-droppable]');
+    if (tabEl && tabEl.dataset.tabId !== draggedId) {
+      const r = tabEl.getBoundingClientRect();
+      return { kind: 'tab', id: tabEl.dataset.tabId, side: ev.clientX < r.left + r.width / 2 ? 'left' : 'right' };
+    }
+    const groupEl = el.closest('[data-group-id]');
+    if (groupEl) return { kind: 'group', id: groupEl.dataset.groupId };
+    if (el.closest('.claude-tabbar') && !tabEl) return { kind: 'end' };
+    return null;
+  };
+
+  const onTabPointerDown = (e, tab) => {
+    if (e.button !== 0 || tab.kind === 'login') return;
+    if (e.target.closest('.claude-tab-close') || editingTab === tab.id) return;
+    const state = { id: tab.id, x: e.clientX, y: e.clientY, started: false, over: null };
+    dragRef.current = state;
+
+    const move = (ev) => {
+      if (!state.started) {
+        if (Math.hypot(ev.clientX - state.x, ev.clientY - state.y) < DRAG_THRESHOLD) return;
+        state.started = true;
+      }
+      state.over = findOver(ev, state.id);
+      setDrag({ id: state.id, over: state.over });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      dragRef.current = null;
+      if (!state.started) return;
+      // klik, ktorý by po pustení vznikol, nesmie tab aktivovať
+      suppressClickRef.current = true;
+      setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+      setDrag(null);
+      const o = state.over;
+      if (!o) return;
+      if (o.kind === 'tab') actions.moveTab(state.id, o.id, o.side);
+      else if (o.kind === 'group') actions.dropOnGroup(state.id, o.id);
+      else actions.dropToEnd(state.id);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  // --- menu ---
+  const openTabMenu = (e, tab) => {
+    e.preventDefault();
+    const items = [
+      { type: 'title', label: 'Farba' },
+      { type: 'colors', value: tab.color, onPick: (c) => actions.setTabColor(tab.id, c) },
+    ];
+    if (tab.kind !== 'login') {
+      items.push({ type: 'sep' }, { type: 'title', label: 'Skupina' });
+      groups
+        .filter((g) => g.id !== tab.groupId)
+        .forEach((g) => items.push({ label: `Presunúť do: ${g.name}`, onClick: () => actions.assignGroup(tab.id, g.id) }));
+      items.push({
+        label: 'Nová skupina…',
+        onClick: () => setEditingGroup(actions.newGroupFromTab(tab.id)),
+      });
+      if (tab.groupId) items.push({ label: 'Vybrať zo skupiny', onClick: () => actions.assignGroup(tab.id, null) });
+    }
+    items.push(
+      { type: 'sep' },
+      { label: 'Premenovať', onClick: () => setEditingTab(tab.id) },
+      { label: 'Zavrieť', danger: true, onClick: () => actions.close(tab.id) },
+    );
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
+  const openGroupMenu = (e, group) => {
+    e.preventDefault();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: 'Premenovať', onClick: () => setEditingGroup(group.id) },
+        { type: 'title', label: 'Farba' },
+        { type: 'colors', value: group.color, onPick: (c) => actions.setGroupColor(group.id, c) },
+        { type: 'sep' },
+        { label: group.collapsed ? 'Rozbaliť' : 'Zbaliť', onClick: () => actions.toggleGroup(group.id) },
+        { label: 'Rozpustiť skupinu', danger: true, onClick: () => actions.dissolveGroup(group.id) },
+      ],
+    });
+  };
+
+  // --- poradie prvkov: hlavička skupiny, potom jej taby (ak nie je zbalená) ---
+  const items = [];
+  const seenGroups = new Set();
+  tabs.forEach((t) => {
+    const g = t.groupId ? groupById(t.groupId) : null;
+    if (g && !seenGroups.has(g.id)) {
+      seenGroups.add(g.id);
+      items.push({ type: 'group', group: g, count: tabs.filter((x) => x.groupId === g.id).length });
+    }
+    if (g?.collapsed) return;
+    items.push({ type: 'tab', tab: t, group: g });
+  });
+
+  const overClass = (kind, id) => {
+    const o = drag?.over;
+    if (!o || o.kind !== kind || o.id !== id) return '';
+    return kind === 'tab' ? ` drop-${o.side}` : ' drop-in';
+  };
+
+  return (
+    <div className={`claude-tabbar${drag?.over?.kind === 'end' ? ' drop-end' : ''}${drag ? ' dragging' : ''}`}>
+      {items.map((it) => {
+        if (it.type === 'group') {
+          const g = it.group;
+          return (
+            <div
+              key={`g-${g.id}`}
+              data-group-id={g.id}
+              className={`claude-group${g.collapsed ? ' collapsed' : ''}${overClass('group', g.id)}`}
+              style={g.color ? { '--group': g.color } : undefined}
+              onContextMenu={(e) => openGroupMenu(e, g)}
+              onClick={() => editingGroup !== g.id && actions.toggleGroup(g.id)}
+              onDoubleClick={() => setEditingGroup(g.id)}
+              title="Klik zbalí/rozbalí, dvojklik premenuje"
+            >
+              <span className="claude-group-caret">{g.collapsed ? '▸' : '▾'}</span>
+              {editingGroup === g.id ? (
+                <InlineInput
+                  value={g.name}
+                  onCommit={(v) => {
+                    actions.renameGroup(g.id, v);
+                    setEditingGroup(null);
+                  }}
+                  onCancel={() => setEditingGroup(null)}
+                />
+              ) : (
+                <span className="claude-group-name">{g.name}</span>
+              )}
+              {g.collapsed && <span className="claude-group-count">{it.count}</span>}
+            </div>
+          );
+        }
+        const t = it.tab;
+        const status = runtime[t.id]?.status || 'idle';
+        const dotState = status === 'running' ? 'running' : status === 'ended' || status === 'error' ? 'ended' : 'idle';
+        const style = {};
+        if (t.color) style['--tab'] = t.color;
+        if (it.group?.color) style['--group'] = it.group.color;
+        return (
+          <div
+            key={t.id}
+            data-tab-id={t.id}
+            data-droppable={t.kind === 'login' ? undefined : ''}
+            className={
+              `claude-tab${t.id === activeId ? ' active' : ''}${it.group ? ' in-group' : ''}` +
+              `${t.color ? ' colored' : ''}${drag?.id === t.id ? ' dragging' : ''}${overClass('tab', t.id)}`
+            }
+            style={style}
+            onPointerDown={(e) => onTabPointerDown(e, t)}
+            onClick={() => !suppressClickRef.current && actions.select(t.id)}
+            onDoubleClick={() => setEditingTab(t.id)}
+            onContextMenu={(e) => openTabMenu(e, t)}
+          >
+            <span className={`claude-dot ${dotState}`} title={dotState === 'running' ? 'Beží' : dotState === 'ended' ? 'Skončila' : 'Nespustená'} />
+            {editingTab === t.id ? (
+              <InlineInput
+                value={t.label}
+                onCommit={(v) => {
+                  actions.renameTab(t.id, v);
+                  setEditingTab(null);
+                }}
+                onCancel={() => setEditingTab(null)}
+              />
+            ) : (
+              <span className="claude-tab-label">{t.label}</span>
+            )}
+            <button
+              className="claude-tab-close"
+              title="Zavrieť (Cmd+W)"
+              aria-label="Zavrieť tab"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions.close(t.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
+      <button className="claude-tab-new" title="Nový tab (Cmd+T)" aria-label="Nový tab" onClick={actions.newTab}>
+        +
+      </button>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}

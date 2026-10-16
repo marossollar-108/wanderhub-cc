@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { profileGet, onCloseRequested, appQuit } from './api.js';
+import { useAppState, flushSave } from './store.js';
+import ClaudePanel from './components/claude/ClaudePanel.jsx';
+import Settings from './components/settings/Settings.jsx';
+
+const DEFAULT_PROFILE = { id: 'main', name: 'Hlavný', color: '#EB002F' };
+
+/**
+ * Kontrakt zatvárania appky (pre Claude panel):
+ * keď Rust pošle `close-requested` (zatvorenie okna alebo Cmd+Q), App vyhlási
+ * cancelable udalosť `window` `whcc:confirm-quit` s `detail.quit()`.
+ *  - Ak ju nikto nezruší (`preventDefault`), App rovno uloží stav a ukončí appku.
+ *  - Ak ju Claude panel zruší cez `event.preventDefault()`, preberá rozhodnutie:
+ *    ukáže potvrdenie (napr. „beží N session“) a po súhlase zavolá `event.detail.quit()`.
+ * Zatiaľ nie je žiadny poslucháč, takže sa appka ukončí hneď.
+ */
+async function quitApp() {
+  await flushSave();
+  await appQuit();
+}
+
+function requestQuit() {
+  const ev = new CustomEvent('whcc:confirm-quit', { cancelable: true, detail: { quit: quitApp } });
+  if (window.dispatchEvent(ev)) quitApp();
+}
+
+function useResolvedTheme(pref) {
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e) => setSystemDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  if (pref === 'light' || pref === 'dark') return pref;
+  return systemDark ? 'dark' : 'light';
+}
+
+export default function App() {
+  const [view, setView] = useState('claude'); // 'claude' | 'settings'
+  const [profile, setProfile] = useState(DEFAULT_PROFILE);
+  const appTheme = useAppState((s) => s.settings.appTheme);
+  const theme = useResolvedTheme(appTheme);
+
+  useEffect(() => {
+    profileGet()
+      .then(setProfile)
+      .catch((e) => console.error('profile_get zlyhal:', e));
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    const title = `CC – ${profile.name}`;
+    document.title = title;
+    document.documentElement.style.setProperty('--accent', profile.color);
+    getCurrentWindow()
+      .setTitle(title)
+      .catch(() => {});
+  }, [profile]);
+
+  // klik na tab v hornej lište, keď sú otvorené Nastavenia
+  useEffect(() => {
+    const show = () => setView('claude');
+    window.addEventListener('whcc:show-claude', show);
+    return () => window.removeEventListener('whcc:show-claude', show);
+  }, []);
+
+  useEffect(() => {
+    const unlisten = onCloseRequested(requestQuit);
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  const openLoginTab = () => {
+    setView('claude');
+    window.dispatchEvent(new CustomEvent('whcc:open-login-tab'));
+  };
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-profile">
+          <span className="profile-dot" />
+          <span className="profile-name">{profile.name}</span>
+        </div>
+        {/* sem Claude panel môže vložiť lištu tabov (portál do #topbar-center) */}
+        <div className="topbar-center" id="topbar-center" />
+        <div className="topbar-switch">
+          <button
+            className={`topbar-btn${view === 'claude' ? ' active' : ''}`}
+            onClick={() => setView('claude')}
+          >
+            Claude
+          </button>
+          <button
+            className={`topbar-btn icon${view === 'settings' ? ' active' : ''}`}
+            onClick={() => setView('settings')}
+            title="Nastavenia"
+            aria-label="Nastavenia"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+      <main className="main">
+        {/* ClaudePanel je vždy namontovaný, aby taby a buffery neprišli o stav */}
+        <div className="view" style={{ display: view === 'claude' ? undefined : 'none' }}>
+          <ClaudePanel isVisible={view === 'claude'} />
+        </div>
+        {view === 'settings' && (
+          <div className="view">
+            <Settings onOpenLoginTab={openLoginTab} />
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,578 @@
+/* Claude panel: taby, terminály, dialógy. Farby len z tokenov v global.css. */
+
+.claude-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.claude-terms {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.claude-term-wrap {
+  position: absolute;
+  inset: 0;
+}
+
+.claude-term-wrap.hidden {
+  display: none;
+}
+
+.claude-term {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: text;
+}
+
+/* --- prekrytia --- */
+.claude-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 5;
+}
+
+.claude-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  padding: 20px 28px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+}
+
+.claude-overlay-sub,
+.claude-overlay-error {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.claude-overlay-error {
+  color: var(--danger);
+  user-select: text;
+}
+
+.claude-drop {
+  position: absolute;
+  inset: 8px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.claude-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.claude-empty-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* --- tlačidlá --- */
+.claude-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.claude-btn:hover {
+  border-color: var(--text-muted);
+}
+
+.claude-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.claude-btn.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.claude-btn.big {
+  height: 48px;
+  padding: 0 28px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+/* --- lišta tabov --- */
+.claude-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.claude-tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.claude-tabbar.drop-end {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.claude-tabbar.dragging {
+  cursor: grabbing;
+}
+
+.claude-tab {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  height: 28px;
+  padding: 0 4px 0 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.claude-tab:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.claude-tab.active {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.claude-tab.colored::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--tab);
+}
+
+.claude-tab.in-group {
+  border-bottom-color: var(--group, var(--border));
+}
+
+.claude-tab.dragging {
+  opacity: 0.45;
+}
+
+.claude-tab.drop-left {
+  box-shadow: -3px 0 0 var(--accent);
+}
+
+.claude-tab.drop-right {
+  box-shadow: 3px 0 0 var(--accent);
+}
+
+.claude-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claude-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-muted);
+}
+
+.claude-dot.running {
+  border-color: #10b981;
+  background: #10b981;
+}
+
+.claude-dot.ended {
+  border-color: var(--text-muted);
+  background: var(--text-muted);
+  opacity: 0.6;
+}
+
+.claude-tab-close,
+.claude-tab-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.claude-tab-close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+}
+
+.claude-tab:hover .claude-tab-close,
+.claude-tab.active .claude-tab-close {
+  opacity: 1;
+}
+
+.claude-tab-close:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+.claude-tab-new {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 16px;
+}
+
+.claude-tab-new:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.claude-group {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin: 0 2px 0 4px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--group, var(--surface-2));
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.claude-group[style*='--group'] {
+  color: #fff;
+}
+
+.claude-group.drop-in {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.claude-group-count {
+  padding: 0 5px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 10px;
+}
+
+.claude-inline-input {
+  width: 110px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+/* --- kontextové menu --- */
+.claude-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.claude-menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.claude-menu-item:hover {
+  background: var(--surface-2);
+}
+
+.claude-menu-item.danger {
+  color: var(--danger);
+}
+
+.claude-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+
+.claude-menu-title {
+  padding: 4px 10px 2px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.claude-menu-colors {
+  padding: 4px 10px 6px;
+}
+
+/* --- farby --- */
+.claude-colors {
+  display: flex;
+  gap: 6px;
+}
+
+.claude-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--swatch);
+  cursor: pointer;
+}
+
+.claude-swatch.none {
+  border-color: var(--border);
+  background: linear-gradient(135deg, transparent 45%, var(--text-muted) 45%, var(--text-muted) 55%, transparent 55%);
+}
+
+.claude-swatch.selected {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
+}
+
+/* --- dialógy --- */
+.claude-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.claude-modal {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+}
+
+.claude-modal.wide {
+  width: 480px;
+}
+
+.claude-modal-title {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.claude-modal-text {
+  margin: 0 0 16px;
+  line-height: 1.5;
+}
+
+.claude-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.claude-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.claude-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.claude-input {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+}
+
+.claude-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.claude-folder-list {
+  height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.claude-folder {
+  display: block;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.claude-folder:hover {
+  background: var(--surface-2);
+}
+
+.claude-folder.selected {
+  background: var(--accent);
+  color: #fff;
+}
+
+.claude-folder-note {
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.claude-folder-note.error {
+  color: var(--danger);
+}
+
+/* --- lišta šablón --- */
+.claude-templatebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.claude-templatebar.empty {
+  color: var(--text-muted);
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.claude-chip {
+  --chip: var(--text-muted);
+  flex: none;
+  height: 24px;
+  padding: 0 11px;
+  border: 1px solid var(--chip);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.claude-chip:hover:not(:disabled) {
+  background: var(--chip);
+  color: #fff;
+}
+
+.claude-chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* --- toast --- */
+.claude-toast {
+  position: absolute;
+  right: 16px;
+  bottom: 52px;
+  z-index: 20;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
+}

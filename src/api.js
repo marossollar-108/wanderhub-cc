@@ -1,0 +1,53 @@
+// Tenké wrappery nad Tauri príkazmi. Mená a tvary sú záväzné podľa docs/spec.md
+// (sekcia „Tauri príkazy“). Chyby z Rustu prichádzajú ako slovenské reťazce.
+import { invoke, Channel } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+// --- profil a stav ---
+export const profileGet = () => invoke('profile_get');
+export const stateLoad = () => invoke('state_load');
+export const stateSave = (state) => invoke('state_save', { state });
+export const foldersList = (base) => invoke('folders_list', { base });
+
+// --- PTY ---
+/**
+ * Spustí session. `opts` = { tabId, kind: 'claude' | 'login', folder, cols, rows, sessionId? }.
+ * `onDataUint8(bytes: Uint8Array)` dostáva surový výstup procesu.
+ * Vracia { ptyId, sessionId, resumed }.
+ */
+export function ptySpawn(opts, onDataUint8) {
+  const onData = new Channel();
+  onData.onmessage = (msg) => {
+    if (msg instanceof ArrayBuffer) onDataUint8(new Uint8Array(msg));
+    else if (ArrayBuffer.isView(msg)) onDataUint8(new Uint8Array(msg.buffer, msg.byteOffset, msg.byteLength));
+    else if (Array.isArray(msg)) onDataUint8(Uint8Array.from(msg));
+  };
+  return invoke('pty_spawn', { opts, onData });
+}
+export const ptyWrite = (ptyId, data) => invoke('pty_write', { ptyId, data });
+export const ptyResize = (ptyId, cols, rows) => invoke('pty_resize', { ptyId, cols, rows });
+export const ptyKill = (ptyId) => invoke('pty_kill', { ptyId });
+
+// --- schránka ---
+export const clipboardHasImage = () => invoke('clipboard_has_image');
+export const clipboardSaveImage = () => invoke('clipboard_save_image');
+
+// --- PIN a účet ---
+export const secureStatus = () => invoke('secure_status');
+export const pinSet = (newPin, oldPin) => invoke('pin_set', { newPin, oldPin });
+export const pinUnlock = (pin) => invoke('pin_unlock', { pin });
+export const pinLock = () => invoke('pin_lock');
+// 🔒 vyžadujú odomknutý PIN
+export const accountSetMode = (mode) => invoke('account_set_mode', { mode });
+export const apiKeySet = (key) => invoke('api_key_set', { key }); // key = null zmaže kľúč
+export const accountStatus = () => invoke('account_status');
+export const accountLogout = () => invoke('account_logout');
+export const profileClone = (name, color) => invoke('profile_clone', { name, color });
+
+// --- appka ---
+export const appOpen = (path) => invoke('app_open', { path });
+export const appQuit = () => invoke('app_quit');
+
+// --- eventy z Rustu (vracajú Promise<unlisten>) ---
+export const onPtyExit = (cb) => listen('pty-exit', (e) => cb(e.payload));
+export const onCloseRequested = (cb) => listen('close-requested', (e) => cb(e.payload));

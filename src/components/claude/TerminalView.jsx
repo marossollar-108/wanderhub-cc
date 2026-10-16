@@ -1,0 +1,260 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage } from '../../api.js';
+import { createTerminal } from '../../terminal/xtermFactory.js';
+import { pasteImage } from './pasteImage.js';
+
+/**
+ * Jeden terminál = jeden tab. Zostáva namontovaný aj skrytý (buffer sa nestratí).
+ * Xterm sa vytvorí a session spustí LENIVO – až pri prvom zobrazení tabu.
+ */
+export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessions, onRuntime, onSessionId, registerApi }) {
+  const wrapRef = useRef(null);
+  const containerRef = useRef(null);
+  const instRef = useRef(null);
+  const ptyIdRef = useRef(null);
+  const phaseRef = useRef('idle'); // idle | starting | running | ended | error
+  const sessionIdRef = useRef(tab.sessionId || null);
+  const firstSpawnRef = useRef(true);
+  const seenExitsRef = useRef(new Map());
+  const startRef = useRef(null);
+
+  // Najnovšie hodnoty pre callbacky, ktoré žijú dlhšie než jeden render
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const zoomRef = useRef(fontZoom);
+  zoomRef.current = fontZoom;
+  const restoreRef = useRef(restoreSessions);
+  restoreRef.current = restoreSessions;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+
+  const [activated, setActivated] = useState(false);
+  const [phase, setPhaseState] = useState('idle');
+  const [exitCode, setExitCode] = useState(null);
+  const [error, setError] = useState(null);
+
+  const setPhase = useCallback(
+    (next, extra = {}) => {
+      phaseRef.current = next;
+      setPhaseState(next);
+      onRuntime(tabRef.current.id, { status: next, ptyId: ptyIdRef.current, ...extra });
+    },
+    [onRuntime],
+  );
+
+  // Fit podľa aktuálnej veľkosti + oznámenie novej veľkosti PTY
+  const fitAndSync = useCallback(() => {
+    const inst = instRef.current;
+    const wrap = wrapRef.current;
+    if (!inst || !wrap || wrap.clientWidth === 0 || wrap.clientHeight === 0) return;
+    try {
+      inst.fit.fit();
+    } catch {
+      return;
+    }
+    if (ptyIdRef.current && phaseRef.current === 'running') {
+      ptyResize(ptyIdRef.current, inst.term.cols, inst.term.rows).catch(() => {});
+    }
+  }, []);
+
+  const markEnded = useCallback(
+    (code) => {
+      setExitCode(code);
+      setPhase('ended');
+    },
+    [setPhase],
+  );
+
+  const start = useCallback(async () => {
+    const inst = instRef.current;
+    if (!inst) return;
+    const t = tabRef.current;
+    const kind = t.kind === 'login' ? 'login' : 'claude';
+    setError(null);
+    setExitCode(null);
+    ptyIdRef.current = null;
+    setPhase('starting');
+    try {
+      inst.fit.fit();
+    } catch {
+      // skrytý kontajner – ostanú predvolené rozmery
+    }
+    // Pri vypnutom „obnoviť sessiony“ sa pri prvom spustení po štarte začína nová session
+    const sessionId =
+      kind === 'login' ? null : firstSpawnRef.current && !restoreRef.current ? null : sessionIdRef.current;
+    firstSpawnRef.current = false;
+    try {
+      const res = await ptySpawn(
+        { tabId: t.id, kind, folder: t.folder || '', cols: inst.term.cols, rows: inst.term.rows, sessionId },
+        (bytes) => inst.term.write(bytes),
+      );
+      if (instRef.current !== inst) {
+        // tab medzitým zanikol
+        ptyKill(res.ptyId).catch(() => {});
+        return;
+      }
+      ptyIdRef.current = res.ptyId;
+      if (kind === 'claude' && res.sessionId && res.sessionId !== sessionIdRef.current) {
+        sessionIdRef.current = res.sessionId;
+        onSessionId(t.id, res.sessionId);
+      }
+      if (seenExitsRef.current.has(res.ptyId)) {
+        markEnded(seenExitsRef.current.get(res.ptyId));
+        return;
+      }
+      setPhase('running');
+      ptyResize(res.ptyId, inst.term.cols, inst.term.rows).catch(() => {});
+    } catch (e) {
+      setError(String(e));
+      setPhase('error');
+    }
+  }, [markEnded, onSessionId, setPhase]);
+  startRef.current = start;
+
+  // Prvé zobrazenie → aktivácia (xterm sa vytvára až teraz)
+  useEffect(() => {
+    if (shown && !activated) setActivated(true);
+  }, [shown, activated]);
+
+  // Vytvorenie terminálu + spustenie session. Cleanup rieši aj React StrictMode (dvojitý efekt).
+  useEffect(() => {
+    if (!activated) return undefined;
+    const container = containerRef.current;
+    const inst = createTerminal(container, themeRef.current, zoomRef.current);
+    instRef.current = inst;
+    const { term } = inst;
+
+    const running = () => ptyIdRef.current && phaseRef.current === 'running';
+
+    term.onData((data) => {
+      if (running()) ptyWrite(ptyIdRef.current, data).catch(() => {});
+    });
+
+    term.attachCustomKeyEventHandler((ev) => {
+      const mod = ev.metaKey && !ev.ctrlKey && !ev.altKey;
+      if (ev.key === 'Enter' && ev.shiftKey && !mod) {
+        if (ev.type === 'keydown' && running()) {
+          ev.preventDefault();
+          ptyWrite(ptyIdRef.current, '\x1b\r').catch(() => {});
+        }
+        return false;
+      }
+      if (mod) {
+        const k = ev.key.toLowerCase();
+        if (k === 'c') {
+          if (!term.hasSelection()) return true;
+          if (ev.type === 'keydown') navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+          return false;
+        }
+        // Skratky panelu spracuje window keydown; do claude nesmú doraziť
+        if (['t', 'w', '=', '+', '-', '0'].includes(k) || /^[1-9]$/.test(k)) return false;
+      }
+      return true;
+    });
+
+    const imagePaste = () => {
+      if (running()) pasteImage(ptyIdRef.current);
+    };
+    const onPaste = (ev) => {
+      const cd = ev.clipboardData;
+      const hasImage =
+        !!cd &&
+        (Array.from(cd.items || []).some((i) => i.kind === 'file' && i.type.startsWith('image/')) ||
+          Array.from(cd.files || []).some((f) => f.type.startsWith('image/')));
+      const text = cd ? cd.getData('text/plain') : '';
+      if (hasImage) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        imagePaste();
+      } else if (!text) {
+        // prázdny text: xterm by aj tak nič nevložil; skús, či v schránke nie je obrázok
+        ev.preventDefault();
+        ev.stopPropagation();
+        clipboardHasImage()
+          .then((yes) => yes && imagePaste())
+          .catch(() => {});
+      }
+    };
+    container.addEventListener('paste', onPaste, true);
+
+    const ro = new ResizeObserver(() => {
+      if (shownRef.current) fitAndSync();
+    });
+    ro.observe(wrapRef.current);
+
+    registerApi(tabRef.current.id, {
+      focus: () => term.focus(),
+      ptyId: () => ptyIdRef.current,
+    });
+
+    // Odložené, aby StrictMode nespustil session dvakrát
+    const timer = setTimeout(() => startRef.current?.(), 0);
+
+    return () => {
+      clearTimeout(timer);
+      container.removeEventListener('paste', onPaste, true);
+      ro.disconnect();
+      registerApi(tabRef.current.id, null);
+      instRef.current = null;
+      inst.dispose();
+    };
+  }, [activated, fitAndSync, registerApi]);
+
+  // Koniec procesu
+  useEffect(() => {
+    const unlisten = onPtyExit(({ ptyId, code }) => {
+      seenExitsRef.current.set(ptyId, code);
+      if (ptyId === ptyIdRef.current && phaseRef.current !== 'ended') markEnded(code);
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, [markEnded]);
+
+  // Živá zmena témy a zoomu
+  useEffect(() => {
+    const inst = instRef.current;
+    if (!inst) return;
+    inst.setTheme(theme, fontZoom);
+    fitAndSync();
+  }, [theme, fontZoom, activated, fitAndSync]);
+
+  // Zobrazenie tabu: prepočítaj veľkosť a daj fokus
+  useEffect(() => {
+    if (!shown || !instRef.current) return undefined;
+    const raf = requestAnimationFrame(() => {
+      fitAndSync();
+      instRef.current?.term.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [shown, activated, fitAndSync]);
+
+  const ended = phase === 'ended';
+  const failed = phase === 'error';
+
+  return (
+    <div ref={wrapRef} className={`claude-term-wrap${shown ? '' : ' hidden'}`}>
+      <div ref={containerRef} className="claude-term" />
+      {(ended || failed) && (
+        <div className="claude-overlay">
+          <div className="claude-overlay-card">
+            <strong>{failed ? 'Session sa nespustila' : 'Session skončila'}</strong>
+            {failed && <p className="claude-overlay-error">{error}</p>}
+            {ended && exitCode != null && <p className="claude-overlay-sub">Kód ukončenia: {exitCode}</p>}
+            <button
+              className="claude-btn primary"
+              onClick={() => {
+                instRef.current?.term.write('\r\n');
+                start();
+              }}
+            >
+              {failed ? 'Skúsiť znova' : 'Spustiť znova'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

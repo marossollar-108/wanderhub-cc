@@ -1,0 +1,200 @@
+// Profil appky (id, meno, farba), pomocné funkcie nad cestami a zoznam priečinkov.
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+use crate::state::{base_dir_setting, load_state_file, AppState};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Profile { id: "main".into(), name: "Hlavný".into(), color: "#EB002F".into() }
+    }
+}
+
+/// Načíta `profile.json` z resource priečinka; chýba alebo je rozbitý → default.
+pub fn load_profile(resource_dir: Option<&Path>) -> Profile {
+    resource_dir
+        .map(|d| d.join("profile.json"))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Profile>(&s).ok())
+        .filter(|p| is_safe_profile_id(&p.id))
+        .unwrap_or_default()
+}
+
+/// Id sa používa v ceste aj v názve Keychain účtu, preto len bezpečné znaky.
+pub fn is_safe_profile_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Slug z mena: malé písmená a číslice, ostatné → `-`, bez opakovania a okrajov.
+pub fn slugify(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out = out.trim_matches('-').to_string();
+    if out.is_empty() { "profil".into() } else { out }
+}
+
+/// `slug-xxxx` (4 hex znaky).
+pub fn make_profile_id(name: &str) -> String {
+    format!("{}-{:04x}", slugify(name), rand::random::<u16>())
+}
+
+/// Meno klonu: 1–24 znakov, bez `/` a `:` (a bez riadiacich znakov).
+pub fn validate_clone_name(name: &str) -> Result<String, String> {
+    let n = name.trim();
+    let len = n.chars().count();
+    if len == 0 || len > 24 {
+        return Err("Meno musí mať 1 až 24 znakov.".into());
+    }
+    if n.contains('/') || n.contains(':') || n.chars().any(|c| c.is_control()) {
+        return Err("Meno nesmie obsahovať znaky / a :.".into());
+    }
+    Ok(n.to_string())
+}
+
+/// Farba `#RRGGBB` → (r, g, b).
+pub fn parse_hex_color(s: &str) -> Result<(u8, u8, u8), String> {
+    let h = s.strip_prefix('#').unwrap_or("");
+    if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Farba musí byť v tvare #RRGGBB.".into());
+    }
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap();
+    Ok((v(0), v(2), v(4)))
+}
+
+/// `…/X.app/Contents/MacOS/bin` → `…/X.app` (o 3 úrovne vyššie), inak None.
+pub fn app_bundle_path(exe: &Path) -> Option<PathBuf> {
+    let app = exe.parent()?.parent()?.parent()?;
+    (app.extension().and_then(|e| e.to_str()) == Some("app")).then(|| app.to_path_buf())
+}
+
+/// Rozbalí úvodné `~`.
+pub fn expand_tilde(p: &str) -> PathBuf {
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    expand_tilde_with(p, &home)
+}
+
+pub fn expand_tilde_with(p: &str, home: &Path) -> PathBuf {
+    if p == "~" {
+        home.to_path_buf()
+    } else if let Some(rest) = p.strip_prefix("~/") {
+        home.join(rest)
+    } else {
+        PathBuf::from(p)
+    }
+}
+
+/// Podpriečinky `dir` (bez skrytých), zoradené bez ohľadu na veľkosť písmen.
+pub fn list_subdirs(dir: &Path) -> Result<Vec<String>, String> {
+    let rd = std::fs::read_dir(dir).map_err(|_| format!("Priečinok „{}“ sa nedá prečítať.", dir.display()))?;
+    let mut v: Vec<String> = rd
+        .filter_map(|e| e.ok())
+        .filter(|e| std::fs::metadata(e.path()).map(|m| m.is_dir()).unwrap_or(false))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    v.sort_by_key(|n| n.to_lowercase());
+    Ok(v)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileInfo {
+    id: String,
+    name: String,
+    color: String,
+    bundled: bool,
+    data_dir: String,
+}
+
+#[tauri::command]
+pub fn profile_get(app: tauri::State<'_, AppState>) -> Result<ProfileInfo, String> {
+    Ok(ProfileInfo {
+        id: app.profile.id.clone(),
+        name: app.profile.name.clone(),
+        color: app.profile.color.clone(),
+        bundled: app.bundled,
+        data_dir: app.data_dir.to_string_lossy().into_owned(),
+    })
+}
+
+#[tauri::command]
+pub fn folders_list(app: tauri::State<'_, AppState>, base: Option<String>) -> Result<Vec<String>, String> {
+    let base = match base.filter(|b| !b.trim().is_empty()) {
+        Some(b) => b,
+        None => base_dir_setting(&load_state_file(&app.state_path())),
+    };
+    list_subdirs(&expand_tilde(&base))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slug_a_id() {
+        assert_eq!(slugify("Firma s.r.o."), "firma-s-r-o");
+        assert_eq!(slugify("  ---  "), "profil");
+        assert_eq!(slugify("Čaj"), "aj");
+        let id = make_profile_id("Moja Firma");
+        assert!(id.starts_with("moja-firma-"));
+        let suffix = &id["moja-firma-".len()..];
+        assert_eq!(suffix.len(), 4);
+        assert!(suffix.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(is_safe_profile_id(&id));
+        assert!(!is_safe_profile_id("../x"));
+    }
+
+    #[test]
+    fn meno_klonu() {
+        assert!(validate_clone_name("Firma").is_ok());
+        assert!(validate_clone_name("").is_err());
+        assert!(validate_clone_name("   ").is_err());
+        assert!(validate_clone_name(&"a".repeat(25)).is_err());
+        assert!(validate_clone_name(&"a".repeat(24)).is_ok());
+        assert!(validate_clone_name("a/b").is_err());
+        assert!(validate_clone_name("a:b").is_err());
+    }
+
+    #[test]
+    fn farba_a_cesty() {
+        assert_eq!(parse_hex_color("#EB002F").unwrap(), (0xEB, 0x00, 0x2F));
+        assert!(parse_hex_color("EB002F").is_err());
+        assert!(parse_hex_color("#GG0000").is_err());
+        let exe = Path::new("/Applications/CC Firma.app/Contents/MacOS/wanderhub-cc");
+        assert_eq!(app_bundle_path(exe).unwrap(), Path::new("/Applications/CC Firma.app"));
+        assert!(app_bundle_path(Path::new("/x/target/debug/wanderhub-cc")).is_none());
+        assert_eq!(expand_tilde_with("~/a", Path::new("/h")), Path::new("/h/a"));
+        assert_eq!(expand_tilde_with("~", Path::new("/h")), Path::new("/h"));
+        assert_eq!(expand_tilde_with("/x", Path::new("/h")), Path::new("/x"));
+    }
+
+    #[test]
+    fn zoznam_priecinkov() {
+        let d = std::env::temp_dir().join(format!("whcc-t-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(d.join("beta")).unwrap();
+        std::fs::create_dir_all(d.join("Alfa")).unwrap();
+        std::fs::create_dir_all(d.join(".skryty")).unwrap();
+        std::fs::write(d.join("subor.txt"), "x").unwrap();
+        assert_eq!(list_subdirs(&d).unwrap(), vec!["Alfa", "beta"]);
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(list_subdirs(&d).is_err());
+    }
+
+    #[test]
+    fn profil_default() {
+        assert_eq!(load_profile(None).id, "main");
+    }
+}

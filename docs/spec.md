@@ -1,0 +1,270 @@
+# WanderHUB CC — špecifikácia v1
+
+Osekaná sestra WanderHUB (`~/Documents/GitHub/wander-hub`): **len Claude Code sessiony
++ nastavenia**. Žiadny bežný terminál, Consult, prehliadač, sync, logy.
+
+Jedna nainštalovaná `.app` = jeden **profil** = jedno predplatné (alebo API kľúč).
+Na jednom Macu beží naraz viac appiek (`WanderHUB CC.app`, `CC Firma.app`, …), každá
+s vlastným prihlásením, menom a farbou v Docku.
+
+Rozhodnutia zadávateľky (16. 10. 2026): Tauri v2; samostatná .app na predplatné;
+prihlásenie cez `/login` (`claude auth login`) v izolovanom priečinku; claude sa
+spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
+„templaty“ = farebné témy terminálu **aj** šablóny promptov.
+
+---
+
+## Stack
+
+- **Tauri v2** (Rust) + **React 18 + Vite** (JS, nie TS) + **@xterm/xterm 5.5**
+  s addonmi `@xterm/addon-webgl`, `@xterm/addon-fit`, `@xterm/addon-web-links`,
+  `@xterm/addon-unicode11`.
+- Fonty lokálne cez `@fontsource/jetbrains-mono` a `@fontsource/montserrat`
+  (appka je offline — žiadne Google Fonts, žiadne CDN).
+- Tauri pluginy: `tauri-plugin-opener` (otvárať odkazy z terminálu).
+- Rust crates: `portable-pty`, `keyring` (feature `apple-native`), `argon2`,
+  `arboard` (feature `image-data`), `image`, `serde`, `serde_json`, `uuid` (v4),
+  `dirs`, `rand`.
+- Komentáre v kóde po slovensky, UI texty po slovensky, identifikátory anglicky.
+
+---
+
+## Profil
+
+- Runtime: `profile.json` v `resource_dir()` (= `Contents/Resources/` v .app).
+  Chýba → `{ "id": "main", "name": "Hlavný", "color": "#EB002F" }`.
+- Dátový priečinok profilu: `<app_data_dir>/profiles/<id>/`
+  (= `~/Library/Application Support/com.wanderhub.cc/profiles/<id>/`; identifier
+  v `tauri.conf.json` je pre všetky kópie rovnaký `com.wanderhub.cc`, takže priečinok
+  je stabilný).
+  - `state.json` — všetko netajné (taby, skupiny, šablóny, témy, nastavenia)
+  - `.secure.json` (práva 0600) — `{ pinHash, accountMode, failedAttempts, lockedUntil }`
+  - `claude/` — `CLAUDE_CONFIG_DIR` pre režimy `subscription` a `apiKey`
+  - `paste/` — obrázky z clipboardu (záložná cesta, viď Terminál)
+- Titulok okna: `CC – <name>`. Farba profilu = CSS premenná `--accent`.
+
+### Klonovanie profilu (`profile_clone`) — „Vytvoriť appku pre ďalšie predplatné“
+
+1. Zisti cestu k vlastnej `.app` (z `current_exe()`: `…/X.app/Contents/MacOS/bin` →
+   o 3 úrovne vyššie). Ak appka nebeží z `.app` → chyba
+   „Klonovať sa dá len z nainštalovanej appky (npm run release)“.
+2. `id` = slug(name) + `-` + 4 hex znaky. Cieľ `/Applications/CC <name>.app`.
+   Ak existuje → chyba, neprepisuj.
+3. `ditto <zdroj> <cieľ>`.
+4. Zapíš `<cieľ>/Contents/Resources/profile.json` `{id, name, color}`.
+5. `plutil -replace CFBundleIdentifier -string com.wanderhub.cc.<id>`,
+   `CFBundleName` a `CFBundleDisplayName` = `CC <name>` v `<cieľ>/Contents/Info.plist`.
+6. Ikona: základná ikona (`src-tauri/icons/base-1024.png`, 1024 px, vložená cez
+   `include_bytes!`) + v pravom dolnom rohu plný kruh vo farbe profilu s bielym
+   okrajom (cca 38 % šírky). Vyrob iconset (16…1024 vrátane @2x) cez crate `image`,
+   `iconutil -c icns`, prepíš `<cieľ>/Contents/Resources/icon.icns`.
+7. `xattr -cr <cieľ>`, `codesign --force --deep --sign - <cieľ>`, `touch <cieľ>`.
+8. Vráť cestu. UI ponúkne „Otvoriť“ (`app_open` → `open <cesta>`).
+
+---
+
+## Účet (`accountMode`)
+
+| režim | CLAUDE_CONFIG_DIR | API kľúč | default pre |
+|---|---|---|---|
+| `main` | nenastavený (claude použije `~/.claude` a existujúce prihlásenie) | nie | profil `main` |
+| `subscription` | `<data>/claude` | nie | klony |
+| `apiKey` | `<data>/claude` | `ANTHROPIC_API_KEY` z Keychainu | — |
+
+- Pri prvom spustení session v režime `subscription`/`apiKey` vytvor `<data>/claude/`
+  a ak je `settings.shareClaudeSetup` (default `true`), **symlinky** z `~/.claude`
+  na: `CLAUDE.md`, `rules`, `skills`, `agents`, `commands`, `hooks`, `settings.json`,
+  `statusline-usage.js`, `themes`, `plugins`, `projects`. Symlink len ak zdroj
+  existuje a cieľ ešte neexistuje (nič neprepisuj). **Nikdy** nesymlinkuj
+  `.claude.json`, `.credentials.json`, `sessions`, `session-env`, `todos`,
+  `history.jsonl`, `statsig`, `cache` — to je to, čo účty oddeľuje.
+- API kľúč: Keychain, service `wanderhub-cc`, account `<profileId>-api-key`.
+  Nikdy do `state.json` ani do logu.
+- Prihlásenie: nový tab druhu `login`, ktorý spustí `claude auth login` v rovnakom env.
+- Stav: `claude auth status` (rovnaké env), výstup ako text. Odhlásenie: `claude auth logout`.
+- Zmena režimu platí pre **nové** taby (UI to povie).
+
+---
+
+## Spúšťanie claude (Rust)
+
+```
+/bin/zsh -l -c '<SCRIPT>' claude <args…>
+```
+SCRIPT (argumenty idú pozične, žiadne skladanie reťazcov z dát):
+```sh
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
+[ -n "$WHCC_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$WHCC_CONFIG_DIR"
+[ -n "$WHCC_API_KEY" ] && export ANTHROPIC_API_KEY="$WHCC_API_KEY"
+unset WHCC_CONFIG_DIR WHCC_API_KEY
+exec claude "$@"
+```
+(`unset` až PO načítaní login profilu — keby `.zprofile` exportoval kľúč, nesmie
+prebiť predplatné.)
+
+- Env procesu: zdedené, **bez** `ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
+  CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR`; plus `WHCC_CONFIG_DIR` / `WHCC_API_KEY`
+  podľa režimu, `TERM=xterm-256color`, `COLORTERM=truecolor`, `PATH` doplnený
+  o `~/.local/bin:/opt/homebrew/bin:/usr/local/bin`, `LANG=en_US.UTF-8` ak chýba
+  (appka spustená z Findera LANG nemá). `CLAUDECODE` a iné `CLAUDE_*` premenné
+  **nemaž** ani nepridávaj (ochrana Claude Code proti vnoreniu ostáva).
+- Druh `claude`: args `--dangerously-skip-permissions` + session:
+  ak tab má `sessionId` a v `<configDir>/projects/*/<sessionId>.jsonl` existuje súbor
+  (`configDir` = `<data>/claude` alebo `~/.claude`) → `--resume <sessionId>`;
+  inak nový UUID v4 a `--session-id <uuid>`. Vráť použitý `sessionId` a `resumed`.
+- Druh `login`: args `auth login`, žiadna session.
+- `cwd` = `baseDir/folder` (`baseDir` default `~/Documents/GitHub`; prázdny folder =
+  `baseDir`). Neexistujúci priečinok → chyba.
+- Výstup: čítacie vlákno → `tauri::ipc::Channel` ako **surové bajty**
+  (`InvokeResponseBody::Raw`), zlučuj do 32 KB alebo 8 ms. Koniec procesu →
+  event `pty-exit` `{ ptyId, code }`.
+
+---
+
+## Tauri príkazy (kontrakt — mená a tvary sú záväzné)
+
+Všetky vracajú `Result<T, String>`; chyby sú slovenské vety pre UI.
+Parametre v JS sú camelCase (Tauri default).
+
+| príkaz | vstup | výstup |
+|---|---|---|
+| `profile_get` | — | `{ id, name, color, bundled, dataDir }` |
+| `state_load` | — | `object` (obsah `state.json` alebo `{}`) |
+| `state_save` | `{ state }` | — (atomicky: tmp + rename) |
+| `folders_list` | `{ base? }` | `string[]` (podpriečinky `baseDir`, bez skrytých, zoradené) |
+| `pty_spawn` | `{ opts: { tabId, kind, folder, cols, rows, sessionId? }, onData: Channel }` | `{ ptyId, sessionId, resumed }` |
+| `pty_write` | `{ ptyId, data }` | — |
+| `pty_resize` | `{ ptyId, cols, rows }` | — |
+| `pty_kill` | `{ ptyId }` | — |
+| `clipboard_has_image` | — | `bool` |
+| `clipboard_save_image` | — | `string \| null` (cesta k PNG v `<data>/paste/`) |
+| `secure_status` | — | `{ pinSet, unlocked, accountMode, apiKeySet, lockedSeconds }` |
+| `pin_set` | `{ newPin, oldPin? }` | — (prvé nastavenie bez oldPin; PIN 4–8 číslic) |
+| `pin_unlock` | `{ pin }` | `bool` (odomkne na 15 min; 5 zlých → zámok 60 s) |
+| `pin_lock` | — | — |
+| `account_set_mode` 🔒 | `{ mode }` | — |
+| `api_key_set` 🔒 | `{ key }` (`null` = zmazať) | — |
+| `account_status` 🔒 | — | `string` |
+| `account_logout` 🔒 | — | `string` |
+| `profile_clone` 🔒 | `{ name, color }` | `string` (cesta k novej .app) |
+| `app_open` | `{ path }` | — |
+| `app_quit` | — | — |
+
+🔒 = vyžaduje odomknutý PIN (inak chyba „Najprv odomkni PIN“).
+
+Eventy z Rustu: `pty-exit` `{ ptyId, code }`, `close-requested` (zatvorenie okna
+aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
+
+---
+
+## `state.json`
+
+```js
+{
+  version: 1,
+  settings: {
+    baseDir: "~/Documents/GitHub",   // "~" rozbaľuje Rust
+    appTheme: "system",              // system | light | dark
+    terminalThemeId: "wh-dark",
+    fontZoom: 0,                     // Cmd+= / Cmd+- / Cmd+0, pripočíta sa k font.size
+    restoreSessions: true,
+    shareClaudeSetup: true,
+    showTemplateBar: true
+  },
+  terminalThemes: [ /* vlastné témy, tvar nižšie */ ],
+  templates: [ { id, name, content, mode: "insert" | "send", color } ],
+  tabs: [ { id, label, color, folder, groupId, sessionId } ],
+  activeTabId: "…",
+  groups: [ { id, name, color, collapsed } ]
+}
+```
+
+Tvar témy (`src/terminal/themes.js`):
+```js
+{ id, name, builtin, appearance: "light" | "dark",
+  font: { family, size, lineHeight, letterSpacing, weight, weightBold },
+  padding, cursorStyle: "bar" | "block" | "underline", cursorBlink,
+  colors: { background, foreground, cursor, cursorAccent, selectionBackground,
+            black, red, green, yellow, blue, magenta, cyan, white,
+            brightBlack, brightRed, brightGreen, brightYellow,
+            brightBlue, brightMagenta, brightCyan, brightWhite } }
+```
+Vstavané: `wh-light` (WanderHUB Light), `wh-dark` (WanderHUB Dark), `tokyo-night`,
+`catppuccin-mocha`, `github-dark`, `dracula`, `solarized-light`.
+
+---
+
+## Frontend — súbory a vlastníci
+
+| súbor | vlastník |
+|---|---|
+| `src/api.js` — wrappery všetkých príkazov + `onPtyExit`, `onCloseRequested` | scaffold |
+| `src/store.js` — `useAppState()`: načítanie, debounced uloženie (500 ms), update funkcie | scaffold |
+| `src/terminal/themes.js` — `BUILTIN_THEMES`, `getTheme(state, id)`, `toXtermOptions(theme, fontZoom)`, `SAMPLE_ANSI` (ukážkový výstup pre náhľad) | scaffold |
+| `src/terminal/xtermFactory.js` — `createTerminal(container, theme, fontZoom) → { term, fit, setTheme(theme, fontZoom), dispose }` (webgl s fallbackom, fit, web-links cez opener, unicode11) | scaffold |
+| `src/App.jsx`, `src/main.jsx`, `src/styles/global.css` (tokeny light/dark, `--accent`) | scaffold |
+| `src/components/claude/*` + `src/styles/claude.css` | Claude panel |
+| `src/components/settings/*` + `src/styles/settings.css` | Nastavenia |
+| `src-tauri/**` | Rust backend |
+
+`App.jsx`: horná lišta (bodka vo farbe profilu + meno, `TabBar` z Claude panelu,
+ozubené koliesko). Hlavná plocha = `ClaudePanel` (vždy namontovaný, skrytý cez
+`display:none`) alebo `Settings`. App posiela do `Settings` prop
+`onOpenLoginTab()`, ktorý v Claude paneli otvorí tab druhu `login`.
+
+Udalosti na `window` medzi App a Claude panelom:
+- `whcc:open-login-tab` — App → panel: otvor tab druhu `login`.
+- `whcc:show-claude` — panel → App: prepni pohľad na Claude (klik na tab v lište,
+  keď sú otvorené Nastavenia).
+- `whcc:confirm-quit` (cancelable, `detail.quit()`) — App → panel: panel ju zruší
+  cez `preventDefault()`, ak bežia sessiony, opýta sa a po súhlase zavolá `detail.quit()`.
+- `TabBar` sa renderuje portálom do `#topbar-center`.
+
+### Claude panel
+- Taby: nový (dialóg: hľadanie priečinka z `folders_list`, label, farba), premenovanie
+  dvojklikom, farba, zatvorenie (potvrdenie, ak beží), ťahanie, **skupiny**
+  (vytvoriť, premenovať, farba, zbaliť, pretiahnuť tab do skupiny). Predloha:
+  `~/Documents/GitHub/wander-hub/src/components/ClaudePanel.jsx`.
+- Neaktívne taby ostávajú namontované (buffer sa nestratí); pri zobrazení `fit()`.
+- Po štarte obnov taby; ak `restoreSessions`, `pty_spawn` so `sessionId` → `--resume`.
+- Ukončená session: prekrytie „Session skončila“ + „Spustiť znova“.
+- Klávesy: Cmd+T nový tab, Cmd+W zavrieť tab, Cmd+1…9 prepnúť, Cmd+= / Cmd+- / Cmd+0
+  zoom, Cmd+C kopíruje výber, **Shift+Enter → `\x1b\r`** (nový riadok v claude).
+- **Obrázky:** Cmd+V → `clipboard_has_image()`; ak áno, pošli do PTY `\x16`
+  (Ctrl+V — claude si obrázok z clipboardu vezme sám) a ukáž krátky toast
+  „Obrázok vložený“. Inak bežný textový paste. **Drag & drop** súborov
+  (`getCurrentWebview().onDragDropEvent`): počas ťahania prekrytie „Pusti sem“,
+  po pustení zapíš do PTY cesty (medzery escapované `\ `, oddelené medzerou)
+  v bracketed paste `\x1b[200~…\x1b[201~`.
+- Lišta šablón (dá sa skryť): čipy; `insert` = vloží text (bracketed paste) bez Enter,
+  `send` = text + `\r`.
+
+### Nastavenia
+- **Vzhľad:** téma appky; výber témy terminálu so **živým náhľadom** (malý xterm so
+  `SAMPLE_ANSI`); editor vlastnej témy (farby cez color picker, font, veľkosť, výška
+  riadku, rozostup, padding, kurzor); duplikovať vstavanú, premenovať, zmazať,
+  export/import JSON.
+- **Šablóny:** CRUD (`name`, `content`, `mode`, `color`), poradie ťahaním.
+- **Všeobecné:** `baseDir`, `restoreSessions`, `shareClaudeSetup`, `showTemplateBar`.
+- **Účet a predplatné 🔒** (skrytá sekcia za PINom): prvé nastavenie PINu (2× zadať),
+  odomknutie, potom: režim účtu (3 možnosti s popisom), „Skontrolovať prihlásenie“,
+  „Prihlásiť sa“ (→ `onOpenLoginTab`), „Odhlásiť“, API kľúč (heslo, uložiť/zmazať,
+  „uložený ✓“), zmena PINu, „Vytvoriť appku pre ďalšie predplatné“ (meno, farba →
+  cesta + „Otvoriť“), „Zamknúť“.
+
+---
+
+## Build a inštalácia
+
+- `npm run tauri dev` — vývoj.
+- `npm run release` — `tauri build --bundles app` + kopírovanie do
+  `/Applications/WanderHUB CC.app` + `xattr -cr`.
+- Klony vznikajú z nainštalovanej appky (Nastavenia → Účet), nie buildom.
+
+## Platformy
+
+v1 = **len macOS**. Linux (Ubuntu / GNOME) príde neskôr — preto drž Mac-špecifický kód
+(klonovanie .app, plutil/iconutil/codesign, Keychain, `/bin/zsh`) v samostatných
+moduloch / za `#[cfg(target_os = "macos")]`, nech sa dá pre Linux doplniť bez
+prepisovania zvyšku. Na Linuxe neskôr: profil = spúšťač `.desktop` s `--profile`,
+kľúč v Secret Service, `$SHELL`, skratky Ctrl+Shift, clipboard cez xclip/wl-clipboard.
