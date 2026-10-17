@@ -67,6 +67,17 @@
   user-select: text;
 }
 
+.claude-overlay-account {
+  color: var(--text);
+  user-select: text;
+}
+
+.claude-overlay-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .claude-drop {
   position: absolute;
   inset: 8px;

@@ -81,6 +81,8 @@ spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
 - API kľúč: Keychain, service `wanderhub-cc`, account `<profileId>-api-key`.
   Nikdy do `state.json` ani do logu.
 - Prihlásenie: nový tab druhu `login`, ktorý spustí `claude auth login` v rovnakom env.
+  Po konci s kódom 0 tab ukáže „Prihlásenie hotové“ s účtom z `account_status`
+  (email a plán) a ponúkne „Nová Claude session“ (zavrie login tab) alebo „Prihlásiť iný účet“.
 - Stav: `claude auth status` (rovnaké env), výstup ako text. Odhlásenie: `claude auth logout`.
 - Zmena režimu platí pre **nové** taby (UI to povie).
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage, clipboardReadText } from '../../api.js';
+import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage, clipboardReadText, accountStatus } from '../../api.js';
 import { isLinux, matchShortcut, tabShortcutIndex } from '../../platform.js';
 import { getState } from '../../store.js';
 import { bracketed } from './tabLogic.js';
@@ -10,7 +10,18 @@ import { pasteImage } from './pasteImage.js';
  * Jeden terminál = jeden tab. Zostáva namontovaný aj skrytý (buffer sa nestratí).
  * Xterm sa vytvorí a session spustí LENIVO – až pri prvom zobrazení tabu.
  */
-export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessions, onRuntime, onSessionId, registerApi }) {
+/** Z JSON výstupu `claude auth status` urobí „email (plán)“; pri čomkoľvek inom null. */
+function accountLabel(text) {
+  try {
+    const s = JSON.parse(text);
+    if (!s.loggedIn || !s.email) return null;
+    return s.subscriptionType ? `${s.email} (${s.subscriptionType})` : s.email;
+  } catch {
+    return null;
+  }
+}
+
+export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessions, onRuntime, onSessionId, registerApi, onLoginDone }) {
   const wrapRef = useRef(null);
   const containerRef = useRef(null);
   const instRef = useRef(null);
@@ -37,6 +48,7 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
   const [phase, setPhaseState] = useState('idle');
   const [exitCode, setExitCode] = useState(null);
   const [error, setError] = useState(null);
+  const [loginAccount, setLoginAccount] = useState(null);
 
   const setPhase = useCallback(
     (next, extra = {}) => {
@@ -66,6 +78,13 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     (code) => {
       setExitCode(code);
       setPhase('ended');
+      // po prihlásení ukáž, KTORÝ účet sa prihlásil (prehliadač mohol mať iný, než sa čakalo)
+      setLoginAccount(null);
+      if (tabRef.current.kind === 'login' && code === 0) {
+        accountStatus()
+          .then((text) => setLoginAccount(accountLabel(text)))
+          .catch(() => {});
+      }
     },
     [setPhase],
   );
@@ -285,24 +304,45 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
 
   const ended = phase === 'ended';
   const failed = phase === 'error';
+  const isLogin = tab.kind === 'login';
+  const restart = () => {
+    instRef.current?.term.write('\r\n');
+    start();
+  };
 
   return (
     <div ref={wrapRef} className={`claude-term-wrap${shown ? '' : ' hidden'}`}>
       <div ref={containerRef} className="claude-term" />
-      {(ended || failed) && (
+      {isLogin && ended && exitCode === 0 && (
         <div className="claude-overlay">
           <div className="claude-overlay-card">
-            <strong>{failed ? 'Session sa nespustila' : 'Session skončila'}</strong>
+            <strong>Prihlásenie hotové ✓</strong>
+            <p className="claude-overlay-sub">
+              {loginAccount ? <>Účet: <b className="claude-overlay-account">{loginAccount}</b></> : 'Účet je prihlásený.'}
+            </p>
+            <p className="claude-overlay-sub">
+              Nie je to správny účet? Prehliadač použil ten, ktorý v ňom bol prihlásený na claude.ai. Odhlás ho tam
+              (alebo otvor odkaz v súkromnom okne) a daj „Prihlásiť iný účet“.
+            </p>
+            <div className="claude-overlay-actions">
+              <button className="claude-btn" onClick={restart}>
+                Prihlásiť iný účet
+              </button>
+              <button className="claude-btn primary" onClick={() => onLoginDone?.(tab.id)}>
+                Nová Claude session
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {(failed || (ended && !(isLogin && exitCode === 0))) && (
+        <div className="claude-overlay">
+          <div className="claude-overlay-card">
+            <strong>{failed ? 'Session sa nespustila' : isLogin ? 'Prihlásenie sa nepodarilo' : 'Session skončila'}</strong>
             {failed && <p className="claude-overlay-error">{error}</p>}
             {ended && exitCode != null && <p className="claude-overlay-sub">Kód ukončenia: {exitCode}</p>}
-            <button
-              className="claude-btn primary"
-              onClick={() => {
-                instRef.current?.term.write('\r\n');
-                start();
-              }}
-            >
-              {failed ? 'Skúsiť znova' : 'Spustiť znova'}
+            <button className="claude-btn primary" onClick={restart}>
+              {failed || isLogin ? 'Skúsiť znova' : 'Spustiť znova'}
             </button>
           </div>
         </div>

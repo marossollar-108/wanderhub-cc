@@ -359,6 +359,10 @@ export default function ClaudePanel({ isVisible }) {
             onRuntime={onRuntime}
             onSessionId={onSessionId}
             registerApi={registerApi}
+            onLoginDone={(id) => {
+              doClose(id);
+              setDialog({ type: 'new' });
+            }}
           />
         ))}
         {tabs.length === 0 && (
