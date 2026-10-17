@@ -14,6 +14,26 @@ const digitOf = (e) => {
   return /^[1-9]$/.test(e.key || '') ? Number(e.key) : 0;
 };
 
+// Kláves Super (na klávesnici od Apple Cmd; cez NoMachine príde ako Super_L). WebKitGTK ho
+// v `metaKey` nehlási spoľahlivo, preto si jeho stav pamätáme sami z keydown/keyup.
+let superHeld = false;
+const isSuperKey = (e) => /^(Meta|OS|Super|Hyper)$/.test(e.key || '') || /^(Meta|OS)(Left|Right)$/.test(e.code || '');
+
+/** Zaznamená stisk/pustenie klávesu Super; volá sa pre každý keydown/keyup (aj v testoch). */
+export function trackSuperKey(e) {
+  if (e.type === 'blur') superHeld = false;
+  else if (isSuperKey(e)) superHeld = e.type === 'keydown';
+}
+
+if (isLinux && typeof window !== 'undefined') {
+  window.addEventListener('keydown', trackSuperKey, true);
+  window.addEventListener('keyup', trackSuperKey, true);
+  window.addEventListener('blur', trackSuperKey);
+}
+
+/** Je stlačený Cmd (Linux: Super) bez Ctrl a Alt? */
+export const cmdHeld = (e) => (e.metaKey || superHeld) && !e.ctrlKey && !e.altKey;
+
 /** Číslo tabu 1…9, ktoré udalosť prepína (0 = nič). */
 function macTabIndex(e) {
   return /^[1-9]$/.test(lower(e)) ? Number(lower(e)) : 0;
@@ -42,8 +62,9 @@ const linux = {
   zoomIn: (e) => linux._c(e) && ((!e.shiftKey && e.key === '=') || e.key === '+'),
   zoomOut: (e) => linux._c(e) && !e.shiftKey && (e.key === '-' || e.key === '_'),
   zoomReset: (e) => linux._c(e) && !e.shiftKey && e.key === '0',
-  copy: (e) => linux._cs(e) && lower(e) === 'c',
-  paste: (e) => linux._cs(e) && lower(e) === 'v',
+  // Cmd+C / Cmd+V ako na Macu (Cmd = Super) aj Ctrl+Shift+C / Ctrl+Shift+V
+  copy: (e) => (linux._cs(e) || cmdHeld(e)) && lower(e) === 'c',
+  paste: (e) => (linux._cs(e) || cmdHeld(e)) && lower(e) === 'v',
   quit: (e) => linux._cs(e) && lower(e) === 'q',
 };
 
@@ -83,8 +104,8 @@ export function shortcutLabel(action, plat = isMac ? 'mac' : isLinux ? 'linux' :
   switch (action) {
     case 'newTab': return L ? 'Ctrl+Shift+T' : 'Cmd+T';
     case 'closeTab': return L ? 'Ctrl+Shift+W' : 'Cmd+W';
-    case 'copy': return L ? 'Ctrl+Shift+C' : 'Cmd+C';
-    case 'paste': return L ? 'Ctrl+Shift+V' : 'Cmd+V';
+    case 'copy': return L ? 'Cmd+C / Ctrl+Shift+C' : 'Cmd+C';
+    case 'paste': return L ? 'Cmd+V / Ctrl+Shift+V' : 'Cmd+V';
     case 'quit': return L ? 'Ctrl+Shift+Q' : 'Cmd+Q';
     default: return '';
   }

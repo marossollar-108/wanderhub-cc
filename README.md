@@ -191,8 +191,8 @@ Bez tohto riadku sa skript v appke neukáže, takže pomocné skripty zostanú s
 | zavrieť tab (opýta sa, ak beží) | Cmd+W | Ctrl+Shift+W |
 | prepnúť tab | Cmd+1 … 9 | Alt+1 … 9 |
 | väčšie / menšie / pôvodné písmo | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
-| kopírovať výber | Cmd+C | Ctrl+Shift+C |
-| vložiť (obrázok zo schránky ide rovno do Claude) | Cmd+V | Ctrl+Shift+V |
+| kopírovať výber | Cmd+C | Cmd+C alebo Ctrl+Shift+C |
+| vložiť (obrázok zo schránky ide rovno do Claude) | Cmd+V | Cmd+V alebo Ctrl+Shift+V |
 | nový riadok v správe | Shift+Enter | Shift+Enter |
 | ukončiť (opýta sa, ak bežia sessiony) | Cmd+Q | Ctrl+Shift+Q |
 | vložiť cestu k súboru | pretiahnuť súbor do okna | pretiahnuť súbor do okna |

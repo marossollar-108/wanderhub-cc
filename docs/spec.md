@@ -385,13 +385,17 @@ Capability navyše: `core:window:allow-close` (frontend zatvára okno pri Ctrl+S
 | zavrieť tab | Cmd+W | Ctrl+Shift+W |
 | prepnúť tab | Cmd+1…9 | Alt+1…9 |
 | zoom | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
-| kopírovať výber | Cmd+C | Ctrl+Shift+C |
-| vložiť (obrázok → `\x16`, inak text) | Cmd+V | Ctrl+Shift+V (text cez `clipboard_read_text` v bracketed paste) |
+| kopírovať výber | Cmd+C | Cmd+C alebo Ctrl+Shift+C |
+| vložiť (obrázok → `\x16`, inak text) | Cmd+V | Cmd+V alebo Ctrl+Shift+V (text cez `clipboard_read_text` v bracketed paste) |
 | ukončiť | Cmd+Q (menu) | Ctrl+Shift+Q (`getCurrentWindow().close()`) |
 | nový riadok | Shift+Enter | Shift+Enter |
 
 Ctrl+C a Ctrl+V bez Shiftu idú na Linuxe nezmenené do claude (prerušenie / jeho
 vlastné vloženie obrázka).
+
+Cmd na Linuxe = kláves Super (klávesnica od Apple, cez NoMachine príde ako `Super_L`).
+WebKitGTK ho v `metaKey` nehlási spoľahlivo, preto si `platform.js` drží jeho stav
+z keydown/keyup (`trackSuperKey`, `cmdHeld`). Cmd + písmeno do claude nikdy nepíše.
 
 **Balíček a doručenie** — GitHub Actions (`ubuntu-22.04`) zbuildí `.deb` + AppImage
 pri pushi do `main` (len pri zmenách kódu) alebo ručne a nahrá ich do priebežného

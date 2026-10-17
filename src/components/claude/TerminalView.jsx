@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage, clipboardReadText, accountStatus } from '../../api.js';
-import { isLinux, matchShortcut, tabShortcutIndex } from '../../platform.js';
+import { cmdHeld, isLinux, matchShortcut, tabShortcutIndex } from '../../platform.js';
 import { getState } from '../../store.js';
 import { bracketed } from './tabLogic.js';
 import { createTerminal } from '../../terminal/xtermFactory.js';
@@ -212,6 +212,8 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
         ) {
           return false;
         }
+        // Cmd (Super) + písmeno nesmie písať do claude, ako na Macu (napr. Cmd+C bez výberu)
+        if (cmdHeld(ev) && ev.key.length === 1) return false;
         return true;
       }
       if (mod) {
