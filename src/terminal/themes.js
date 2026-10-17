@@ -199,6 +199,18 @@ export function getTheme(state, id) {
   );
 }
 
+/**
+ * Téma okna tabu: `tab.themeId` (vstavané/vlastné id), inak globálna predvolená.
+ * Neznáme (napr. zmazané) id sa správa ako chýbajúce. Vracia existujúce objekty
+ * (bez klonovania), aby sa `[theme]` efekt v TerminalView nespúšťal zbytočne.
+ */
+export function resolveTabTheme(state, tab) {
+  const custom = (state && state.terminalThemes) || [];
+  const id = tab && tab.themeId;
+  const own = id && (BUILTIN_THEMES.find((t) => t.id === id) || custom.find((t) => t.id === id));
+  return own || getTheme(state, state.settings && state.settings.terminalThemeId);
+}
+
 /** Možnosti pre `new Terminal(...)`; `fontZoom` sa pripočíta k veľkosti písma (min 9). */
 export function toXtermOptions(theme, fontZoom = 0) {
   const f = theme.font;

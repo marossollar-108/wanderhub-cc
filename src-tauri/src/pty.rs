@@ -34,6 +34,7 @@ pub struct SpawnOpts {
     pub launcher: Option<String>,
     pub launcher_args: Option<String>,
     pub launchers_dir: Option<String>,
+    pub appearance: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -121,7 +122,18 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
         (String::new(), false, shell::launcher_argv(&script.to_string_lossy(), &args))
     } else {
         let (id, resumed) = account::pick_session(&launch.session_config_dir, opts.session_id.as_deref());
-        let args = shell::session_args(&id, resumed);
+        let mut args = shell::session_args(&id, resumed);
+        // téma Claude Code zladená so svetlosťou okna (argumenty idú pozične, nikdy zreťazené)
+        if let Some(ap @ ("light" | "dark")) = opts.appearance.as_deref() {
+            let claude_json = match &launch.env_config_dir {
+                None => account::home().join(".claude.json"),
+                Some(d) => d.join(".claude.json"),
+            };
+            if let Some(t) = crate::cctheme::for_launch(&launch.session_config_dir, &claude_json, ap) {
+                args.push("--settings".to_string());
+                args.push(serde_json::json!({"theme": t}).to_string());
+            }
+        }
         (id, resumed, args)
     };
 

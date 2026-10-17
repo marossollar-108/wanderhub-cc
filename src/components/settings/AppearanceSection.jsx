@@ -62,7 +62,8 @@ export default function AppearanceSection() {
       </div>
 
       <div className="st-card">
-        <h3 className="st-h3">Téma terminálu</h3>
+        <h3 className="st-h3">Predvolená téma terminálu</h3>
+        <p className="st-hint">Každý tab môže mať vlastnú: pravý klik na tab → Téma okna.</p>
         <div className="st-themegrid">
           {[...BUILTIN_THEMES, ...customThemes].map((t) => (
             <ThemeCard key={t.id} theme={t} active={t.id === active.id} onSelect={() => setSetting('terminalThemeId', t.id)} />

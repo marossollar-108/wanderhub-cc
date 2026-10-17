@@ -36,7 +36,9 @@
         "depends": [
           "xclip",
           "wl-clipboard",
-          "libdbus-1-3"
+          "libdbus-1-3",
+          "fonts-noto-color-emoji",
+          "fonts-symbola"
         ]
       }
     },

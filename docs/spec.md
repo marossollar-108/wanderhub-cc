@@ -114,6 +114,19 @@ prebiť predplatné.)
   ak tab má `sessionId` a v `<configDir>/projects/*/<sessionId>.jsonl` existuje súbor
   (`configDir` = `<data>/claude` alebo `~/.claude`) → `--resume <sessionId>`;
   inak nový UUID v4 a `--session-id <uuid>`. Vráť použitý `sessionId` a `resumed`.
+- Druh `claude` + `appearance` (`"light"`/`"dark"`, svetlosť témy terminálu tabu):
+  Rust zladí tému Claude Code s oknom (`src-tauri/src/cctheme.rs`). Používateľova téma =
+  `theme` z `<configDir>/settings.json`, inak z `.claude.json` (režim `main`:
+  `~/.claude.json`, inak `<data>/claude/.claude.json`), inak `dark`.
+  - vstavaná (`dark`, `light`, `dark-daltonized`, `light-daltonized`, `dark-ansi`,
+    `light-ansi`): svetlosť = začína na `light`. Sedí s oknom → nič; nesedí → vymeň
+    predponu `light`↔`dark` a zachovaj variant (`light-daltonized` → `dark-daltonized`).
+  - `custom:<meno>`: svetlosť = `base` z `<configDir>/themes/<meno>.json` (začína na
+    `light` → svetlá). Sedí → nič; nesedí alebo súbor chýba → `dark`/`light` podľa okna.
+  - iná/neznáma hodnota → nič.
+  - Výsledok ≠ nič → na koniec args `--settings` a `{"theme":"<téma>"}` (JSON cez serde).
+  Dôvod: vlastná svetlá téma (napr. `custom:lamaon`, text `#14100C`) je na tmavom okne
+  nečitateľná. Spúšťače (`launcher`) si tému riešia samy, `login` nič.
 - Druh `login`: args `auth login`, žiadna session.
 - `cwd` = `baseDir/folder` (`baseDir` default `~/Documents/GitHub`; prázdny folder =
   `baseDir`). Neexistujúci priečinok → chyba.
@@ -134,7 +147,7 @@ Parametre v JS sú camelCase (Tauri default).
 | `state_load` | — | `object` (obsah `state.json` alebo `{}`) |
 | `state_save` | `{ state }` | — (atomicky: tmp + rename) |
 | `folders_list` | `{ base? }` | `string[]` (podpriečinky `baseDir`, bez skrytých, zoradené) |
-| `pty_spawn` | `{ opts: { tabId, kind, folder, cols, rows, sessionId? }, onData: Channel }` | `{ ptyId, sessionId, resumed }` |
+| `pty_spawn` | `{ opts: { tabId, kind, folder, cols, rows, sessionId?, appearance? }, onData: Channel }` | `{ ptyId, sessionId, resumed }` |
 | `pty_write` | `{ ptyId, data }` | — |
 | `pty_resize` | `{ ptyId, cols, rows }` | — |
 | `pty_kill` | `{ ptyId }` | — |
@@ -176,7 +189,7 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
   },
   terminalThemes: [ /* vlastné témy, tvar nižšie */ ],
   templates: [ { id, name, content, mode: "insert" | "send", color } ],
-  tabs: [ { id, label, color, folder, groupId, sessionId } ],
+  tabs: [ { id, label, color, folder, groupId, sessionId, themeId? } ],  // themeId: vlastná téma okna tabu
   activeTabId: "…",
   groups: [ { id, name, color, collapsed } ]
 }
@@ -194,6 +207,14 @@ Tvar témy (`src/terminal/themes.js`):
 ```
 Vstavané: `wh-light` (WanderHUB Light), `wh-dark` (WanderHUB Dark), `tokyo-night`,
 `catppuccin-mocha`, `github-dark`, `dracula`, `solarized-light`.
+
+**Téma okna pre každý tab:** `tab.themeId` (chýba/null = `settings.terminalThemeId`;
+id, ktoré už neexistuje, sa správa ako chýbajúce). Rieši `resolveTabTheme(state, tab)`
+v `src/terminal/themes.js`. Nastavuje sa pravým klikom na tab → „Téma okna“
+(„Predvolená“ + všetky témy s farbou pozadia); zmena prefarbí terminál hneď. Svetlosť
+(`appearance`) sa posiela do `pty_spawn`, takže Claude Code dostane zladenú tému pri
+ďalšom spustení session — pri bežiacej session to tab oznámi toastom. Nastavenia →
+Vzhľad volajú zoznam „Predvolená téma terminálu“.
 
 ---
 
@@ -366,4 +387,6 @@ vlastné vloženie obrázka).
 
 **Balíček a doručenie** — GitHub Actions (`ubuntu-22.04`) zbuildí `.deb` + AppImage
 pri pushi do `main` (len pri zmenách kódu) alebo ručne a nahrá ich do priebežného
-releasu `linux-latest`. `.deb` závisí od `xclip` a `wl-clipboard`.
+releasu `linux-latest`. `.deb` závisí od `xclip` a `wl-clipboard`, plus písma
+`fonts-noto-color-emoji` (emoji) a `fonts-symbola` (`⎿` a ďalšie symboly Claude Code),
+ktoré čistá Ubuntu inštalácia nemá — bez nich sú v termináli štvorčeky.

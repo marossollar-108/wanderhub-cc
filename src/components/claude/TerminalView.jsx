@@ -111,6 +111,7 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     firstSpawnRef.current = false;
     try {
       const opts = { tabId: t.id, kind, folder: t.folder || '', cols: inst.term.cols, rows: inst.term.rows, sessionId };
+      if (kind === 'claude') opts.appearance = themeRef.current.appearance;
       if (kind === 'launcher') {
         opts.launcher = launcher;
         opts.launcherArgs = t.launcherArgs || '';

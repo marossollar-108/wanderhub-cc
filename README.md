@@ -73,7 +73,8 @@ sudo apt install ./WanderHUB*.deb
 ```
 
 `apt` doinštaluje aj `xclip` a `wl-clipboard` (Claude Code cez ne číta obrázky zo
-schránky). Appku nájdeš v ponuke aplikácií ako **WanderHUB CC**.
+schránky) a písma `fonts-noto-color-emoji` a `fonts-symbola` (bez nich sú namiesto
+emoji a znakov `⎿` štvorčeky). Appku nájdeš v ponuke aplikácií ako **WanderHUB CC**.
 
 Bez inštalácie (AppImage):
 ```bash

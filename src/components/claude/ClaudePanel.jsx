@@ -5,7 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ptyKill, ptyWrite } from '../../api.js';
 import { isLinux, matchShortcut, tabShortcutIndex, shortcutLabel } from '../../platform.js';
 import { useAppState, updateState, getState } from '../../store.js';
-import { getTheme } from '../../terminal/themes.js';
+import { BUILTIN_THEMES, resolveTabTheme } from '../../terminal/themes.js';
 import TabBar from './TabBar.jsx';
 import TerminalView from './TerminalView.jsx';
 import TemplateBar from './TemplateBar.jsx';
@@ -13,6 +13,7 @@ import NewTabDialog from './NewTabDialog.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import LauncherArgsDialog from './LauncherArgsDialog.jsx';
 import Toast from './Toast.jsx';
+import { showToast } from './toast.js';
 import {
   ZOOM_MAX,
   ZOOM_MIN,
@@ -48,10 +49,6 @@ export default function ClaudePanel({ isVisible }) {
   const apisRef = useRef({}); // tabId -> { focus, ptyId }
 
   const tabs = useMemo(() => [...storeTabs, ...loginTabs], [storeTabs, loginTabs]);
-  const theme = useMemo(
-    () => getTheme({ terminalThemes: customThemes }, settings.terminalThemeId),
-    [customThemes, settings.terminalThemeId],
-  );
 
   // Najnovší stav pre handlery registrované raz (okno, udalosti)
   const live = useRef({});
@@ -222,6 +219,14 @@ export default function ClaudePanel({ isVisible }) {
     newTab: () => setDialog({ type: 'new' }),
     renameTab: (id, label) => label.trim() && patchTab(id, { label: label.trim() }),
     setTabColor: (id, color) => patchTab(id, { color }),
+    setTabTheme: (id, themeId) => {
+      if (!storeTabs.some((t) => t.id === id)) return; // login tab nie je v store
+      patchTab(id, { themeId });
+      const st = runtimeRef.current[id]?.status;
+      if (st === 'running' || st === 'starting') {
+        showToast('Farby Claude sa zladia s oknom po ďalšom spustení session.', 3000);
+      }
+    },
     editLauncherArgs: (id) => {
       const tab = live.current.tabs.find((t) => t.id === id);
       if (tab) setDialog({ type: 'args', tabId: id, label: tab.label, value: tab.launcherArgs || '' });
@@ -343,7 +348,7 @@ export default function ClaudePanel({ isVisible }) {
     <div className="claude-panel">
       {host &&
         createPortal(
-          <TabBar tabs={tabs} groups={groups} activeId={activeId} runtime={runtime} actions={barActions} />,
+          <TabBar tabs={tabs} groups={groups} activeId={activeId} runtime={runtime} actions={barActions} themes={[...BUILTIN_THEMES, ...customThemes]} />,
           host,
         )}
 
@@ -353,7 +358,7 @@ export default function ClaudePanel({ isVisible }) {
             key={t.id}
             tab={t}
             shown={isVisible && t.id === activeId}
-            theme={theme}
+            theme={resolveTabTheme({ terminalThemes: customThemes, settings }, t)}
             fontZoom={settings.fontZoom}
             restoreSessions={settings.restoreSessions}
             onRuntime={onRuntime}

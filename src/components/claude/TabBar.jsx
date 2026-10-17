@@ -10,7 +10,7 @@ const DRAG_THRESHOLD = 5;
  * Ťahanie je na pointer eventoch, nie HTML5 drag&drop – okno má zapnutý
  * dragDropEnabled (kvôli pusteniu súborov) a ten HTML5 DnD v webview kazí.
  */
-export default function TabBar({ tabs, groups, activeId, runtime, actions }) {
+export default function TabBar({ tabs, groups, activeId, runtime, actions, themes = [] }) {
   const [editingTab, setEditingTab] = useState(null);
   const [editingGroup, setEditingGroup] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -80,6 +80,20 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions }) {
       { type: 'colors', value: tab.color, onPick: (c) => actions.setTabColor(tab.id, c) },
     ];
     if (tab.kind !== 'login') {
+      items.push(
+        { type: 'sep' },
+        { type: 'title', label: 'Téma okna' },
+        { label: 'Predvolená', checked: !tab.themeId || !themes.some((th) => th.id === tab.themeId), onClick: () => actions.setTabTheme(tab.id, null) },
+      );
+      const hasOwn = themes.some((th) => th.id === tab.themeId); // neznáme id = predvolená
+      themes.forEach((th) =>
+        items.push({
+          label: th.name,
+          swatch: th.colors.background,
+          checked: hasOwn && th.id === tab.themeId,
+          onClick: () => actions.setTabTheme(tab.id, th.id),
+        }),
+      );
       items.push({ type: 'sep' }, { type: 'title', label: 'Skupina' });
       groups
         .filter((g) => g.id !== tab.groupId)
