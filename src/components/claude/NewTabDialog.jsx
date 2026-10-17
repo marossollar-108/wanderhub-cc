@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { foldersList, launchersList } from '../../api.js';
 import Modal from './Modal.jsx';
 import ColorPicker from './ColorPicker.jsx';
+import { folderThemeFor } from './tabLogic.js';
 
 const MODE_KEY = 'whcc:newTabMode';
 const readMode = () => {
@@ -13,10 +14,20 @@ const readMode = () => {
 };
 
 /**
- * Dialóg nového tabu: hľadanie priečinka, label, farba. `folder` '' = základný priečinok.
+ * Dialóg nového tabu: hľadanie priečinka, label, farba, téma okna. `folder` '' = základný priečinok.
+ * Téma sa predvyplní tou, ktorú mal priečinok naposledy (`folderThemes`); `null` = predvolená.
  * Režim „Spúšťač“ namiesto priečinka vyberie skript z `launchersDir` (+ voliteľné argumenty).
  */
-export default function NewTabDialog({ baseDir, launchersDir, onCreate, onCreateLauncher, onCancel }) {
+export default function NewTabDialog({
+  baseDir,
+  launchersDir,
+  themes,
+  defaultTheme,
+  folderThemes,
+  onCreate,
+  onCreateLauncher,
+  onCancel,
+}) {
   const [mode, setModeState] = useState(readMode);
   const [launchers, setLaunchers] = useState([]);
   const [lLoading, setLLoading] = useState(true);
@@ -39,6 +50,7 @@ export default function NewTabDialog({ baseDir, launchersDir, onCreate, onCreate
   const [label, setLabel] = useState('');
   const [labelTouched, setLabelTouched] = useState(false);
   const [color, setColor] = useState(null);
+  const [themeId, setThemeId] = useState(() => folderThemeFor(folderThemes, '', themes));
   const listRef = useRef(null);
 
   useEffect(() => {
@@ -83,6 +95,7 @@ export default function NewTabDialog({ baseDir, launchersDir, onCreate, onCreate
   function pick(folder) {
     setSelected(folder);
     if (!labelTouched) setLabel(folder);
+    setThemeId(folderThemeFor(folderThemes, folder, themes));
   }
 
   const move = (delta) => {
@@ -108,7 +121,7 @@ export default function NewTabDialog({ baseDir, launchersDir, onCreate, onCreate
       if (currentLauncher) onCreateLauncher(currentLauncher, args);
       return;
     }
-    onCreate({ folder: selected, label: label.trim() || selected || 'Claude', color });
+    onCreate({ folder: selected, label: label.trim() || selected || 'Claude', color, themeId });
   };
 
   const onKeyDown = (e) => {
@@ -230,6 +243,25 @@ export default function NewTabDialog({ baseDir, launchersDir, onCreate, onCreate
         <div className="claude-field">
           <span>Farba</span>
           <ColorPicker value={color} onPick={setColor} />
+        </div>
+        <div className="claude-field">
+          <span>Téma okna</span>
+          <div className="claude-theme-chips">
+            {[{ id: null, name: 'Predvolená', colors: defaultTheme.colors, title: `Predvolená (${defaultTheme.name})` }, ...themes].map(
+              (th) => (
+                <button
+                  type="button"
+                  key={th.id ?? ''}
+                  title={th.title || th.name}
+                  className={`claude-theme-chip${themeId === th.id ? ' selected' : ''}`}
+                  style={{ '--chip-bg': th.colors.background, '--chip-fg': th.colors.foreground }}
+                  onClick={() => setThemeId(th.id)}
+                >
+                  {th.name}
+                </button>
+              ),
+            )}
+          </div>
         </div>
           </>
         )}

@@ -24,6 +24,7 @@ import {
   moveTabToGroupEnd,
   newId,
   withTabs,
+  withFolderTheme,
 } from './tabLogic.js';
 
 const LOGIN_LABEL = 'Prihlásenie';
@@ -33,6 +34,8 @@ export default function ClaudePanel({ isVisible }) {
   const groups = useAppState((s) => s.groups);
   const settings = useAppState((s) => s.settings);
   const customThemes = useAppState((s) => s.terminalThemes);
+  const folderThemes = useAppState((s) => s.folderThemes);
+  const allThemes = useMemo(() => [...BUILTIN_THEMES, ...customThemes], [customThemes]);
   const templates = useAppState((s) => s.templates);
 
   const [loginTabs, setLoginTabs] = useState([]); // v store sa neukladajú
@@ -100,12 +103,15 @@ export default function ClaudePanel({ isVisible }) {
     );
   }, []);
 
-  const createTab = ({ folder, label, color }) => {
+  const createTab = ({ folder, label, color, themeId }) => {
     const id = newId('tab');
+    const tab = { id, label, color: color || null, folder: folder || '', groupId: null, sessionId: null };
+    if (themeId) tab.themeId = themeId;
     updateState((s) => ({
       ...s,
       activeTabId: id,
-      tabs: [...s.tabs, { id, label, color: color || null, folder: folder || '', groupId: null, sessionId: null }],
+      tabs: [...s.tabs, tab],
+      folderThemes: withFolderTheme(s.folderThemes, tab.folder, themeId),
     }));
     setActiveId(id);
     setDialog(null);
@@ -220,8 +226,11 @@ export default function ClaudePanel({ isVisible }) {
     renameTab: (id, label) => label.trim() && patchTab(id, { label: label.trim() }),
     setTabColor: (id, color) => patchTab(id, { color }),
     setTabTheme: (id, themeId) => {
-      if (!storeTabs.some((t) => t.id === id)) return; // login tab nie je v store
+      const tab = storeTabs.find((t) => t.id === id);
+      if (!tab) return; // login tab nie je v store
       patchTab(id, { themeId });
+      // tab z priečinka si tému zapamätá pre ten priečinok (spúšťač nie, nemá priečinok)
+      if (!tab.launcher) updateState((s) => ({ ...s, folderThemes: withFolderTheme(s.folderThemes, tab.folder, themeId) }));
       const st = runtimeRef.current[id]?.status;
       if (st === 'running' || st === 'starting') {
         showToast('Farby Claude sa zladia s oknom po ďalšom spustení session.', 3000);
@@ -348,7 +357,7 @@ export default function ClaudePanel({ isVisible }) {
     <div className="claude-panel">
       {host &&
         createPortal(
-          <TabBar tabs={tabs} groups={groups} activeId={activeId} runtime={runtime} actions={barActions} themes={[...BUILTIN_THEMES, ...customThemes]} />,
+          <TabBar tabs={tabs} groups={groups} activeId={activeId} runtime={runtime} actions={barActions} themes={allThemes} />,
           host,
         )}
 
@@ -391,6 +400,9 @@ export default function ClaudePanel({ isVisible }) {
         <NewTabDialog
           baseDir={settings.baseDir}
           launchersDir={settings.launchersDir}
+          themes={allThemes}
+          defaultTheme={resolveTabTheme({ terminalThemes: customThemes, settings }, {})}
+          folderThemes={folderThemes}
           onCreate={createTab}
           onCreateLauncher={createLauncherTab}
           onCancel={() => setDialog(null)}

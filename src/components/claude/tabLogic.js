@@ -102,3 +102,17 @@ export function launcherTab(id, launcher, args, labelOverride) {
     launcherArgs,
   };
 }
+
+/** Zapamätá tému okna pre priečinok (`folderThemes`); `null` = predvolená, kľúč zmizne. */
+export function withFolderTheme(map, folder, themeId) {
+  const next = { ...(map || {}) };
+  if (themeId) next[folder || ''] = themeId;
+  else delete next[folder || ''];
+  return next;
+}
+
+/** Téma zapamätaná pre priečinok, len ak ešte existuje; inak `null` (predvolená). */
+export function folderThemeFor(map, folder, themes) {
+  const id = map?.[folder || ''];
+  return id && themes.some((t) => t.id === id) ? id : null;
+}

@@ -190,6 +190,7 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
   terminalThemes: [ /* vlastné témy, tvar nižšie */ ],
   templates: [ { id, name, content, mode: "insert" | "send", color } ],
   tabs: [ { id, label, color, folder, groupId, sessionId, themeId? } ],  // themeId: vlastná téma okna tabu
+  folderThemes: { "<folder>": "<themeId>" },  // téma okna, ktorú mal priečinok naposledy
   activeTabId: "…",
   groups: [ { id, name, color, collapsed } ]
 }
@@ -206,7 +207,8 @@ Tvar témy (`src/terminal/themes.js`):
             brightBlue, brightMagenta, brightCyan, brightWhite } }
 ```
 Vstavané: `wh-light` (WanderHUB Light), `wh-dark` (WanderHUB Dark), `tokyo-night`,
-`catppuccin-mocha`, `github-dark`, `dracula`, `solarized-light`.
+`catppuccin-mocha`, `github-dark`, `dracula`, `solarized-light`, `homebrew` (profil
+Homebrew z macOS Terminal.app).
 
 **Téma okna pre každý tab:** `tab.themeId` (chýba/null = `settings.terminalThemeId`;
 id, ktoré už neexistuje, sa správa ako chýbajúce). Rieši `resolveTabTheme(state, tab)`
@@ -215,6 +217,12 @@ v `src/terminal/themes.js`. Nastavuje sa pravým klikom na tab → „Téma okna
 (`appearance`) sa posiela do `pty_spawn`, takže Claude Code dostane zladenú tému pri
 ďalšom spustení session — pri bežiacej session to tab oznámi toastom. Nastavenia →
 Vzhľad volajú zoznam „Predvolená téma terminálu“.
+
+**Téma repa:** `folderThemes` si pamätá poslednú tému okna zvolenú pre priečinok — v dialógu
+nového tabu (pole „Téma okna“, čipy vo farbách témy) alebo pravým klikom na tab z priečinka
+(tab zo spúšťača nie). Dialóg ju pri výbere priečinka predvyplní; „Predvolená“ kľúč zmaže,
+zmazaná téma sa správa ako predvolená. Logika: `withFolderTheme` a `folderThemeFor`
+v `tabLogic.js`.
 
 ---
 
@@ -245,7 +253,7 @@ Udalosti na `window` medzi App a Claude panelom:
 - `TabBar` sa renderuje portálom do `#topbar-center`.
 
 ### Claude panel
-- Taby: nový (dialóg: hľadanie priečinka z `folders_list`, label, farba), premenovanie
+- Taby: nový (dialóg: hľadanie priečinka z `folders_list`, label, farba, téma okna), premenovanie
   dvojklikom, farba, zatvorenie (potvrdenie, ak beží), ťahanie, **skupiny**
   (vytvoriť, premenovať, farba, zbaliť, pretiahnuť tab do skupiny). Predloha:
   `~/Documents/GitHub/wander-hub/src/components/ClaudePanel.jsx`.

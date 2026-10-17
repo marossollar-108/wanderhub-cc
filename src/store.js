@@ -21,6 +21,7 @@ export function defaultState() {
     terminalThemes: [],
     templates: [],
     tabs: [],
+    folderThemes: {}, // priečinok → id témy okna (posledná zvolená)
     activeTabId: null,
     groups: [],
   };
@@ -32,6 +33,7 @@ let timer = null;
 const listeners = new Set();
 
 const arr = (v, fallback) => (Array.isArray(v) ? v : fallback);
+const obj = (v, fallback) => (v && typeof v === 'object' && !Array.isArray(v) ? v : fallback);
 
 /** Doplní chýbajúce kľúče defaultmi (nové verzie appky pridávajú nastavenia). */
 function withDefaults(loaded) {
@@ -44,6 +46,7 @@ function withDefaults(loaded) {
     terminalThemes: arr(l.terminalThemes, d.terminalThemes),
     templates: arr(l.templates, d.templates),
     tabs: arr(l.tabs, d.tabs),
+    folderThemes: obj(l.folderThemes, d.folderThemes),
     groups: arr(l.groups, d.groups),
   };
 }

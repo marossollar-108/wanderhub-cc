@@ -187,6 +187,30 @@ export const BUILTIN_THEMES = [
     brightCyan: '#93a1a1',
     brightWhite: '#fdf6e3',
   }),
+  // Profil „Homebrew“ z macOS Terminal.app (Initial Settings/Homebrew.terminal); ANSI = paleta Terminal.app
+  make('homebrew', 'Homebrew', 'dark', {
+    background: '#000000',
+    foreground: '#28FE14',
+    cursor: '#38FE27',
+    cursorAccent: '#000000',
+    selectionBackground: '#060097',
+    black: '#000000',
+    red: '#990000',
+    green: '#00A600',
+    yellow: '#999900',
+    blue: '#0000B2',
+    magenta: '#B200B2',
+    cyan: '#00A6B2',
+    white: '#BFBFBF',
+    brightBlack: '#666666',
+    brightRed: '#E50000',
+    brightGreen: '#00D900',
+    brightYellow: '#E5E500',
+    brightBlue: '#0000FF',
+    brightMagenta: '#E500E5',
+    brightCyan: '#00E5E5',
+    brightWhite: '#E5E5E5',
+  }),
 ];
 
 /** Nájde tému (vstavanú alebo vlastnú zo state); neznáme id → wh-dark. */
