@@ -52,8 +52,28 @@ jobs:
         working-directory: src-tauri
         run: cargo test
 
+      # apt nainštaluje .deb len s vyšším číslom verzie, preto každý build dostane
+      # 0.1.<číslo behu>. Pozor: premenovanie workflowu číslovanie behov vynuluje.
+      - name: Version from run number
+        run: |
+          node -e '
+            const fs = require("fs"), p = "src-tauri/tauri.conf.json";
+            const c = JSON.parse(fs.readFileSync(p, "utf8"));
+            c.version = c.version.split(".").slice(0, 2).join(".") + "." + process.env.GITHUB_RUN_NUMBER;
+            fs.writeFileSync(p, JSON.stringify(c, null, 2) + "\n");
+            fs.appendFileSync(process.env.GITHUB_ENV, "APP_VERSION=" + c.version + "\n");
+            console.log(c.version);
+          '
+
       - name: Build .deb and AppImage
         run: npx tauri build --bundles deb,appimage
+
+      # Release má mená bez verzie: návod, odkazy na ploche aj klony (AppImage) na ne ukazujú
+      - name: Stable file names
+        run: |
+          mkdir -p dist-linux
+          cp src-tauri/target/release/bundle/deb/*.deb dist-linux/WanderHUB.CC_amd64.deb
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist-linux/WanderHUB.CC_amd64.AppImage
 
       - uses: actions/upload-artifact@v4
         with:
@@ -72,8 +92,9 @@ jobs:
           gh release create linux-latest \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "Linux (priebežný build)" \
-            --notes "Commit: $GITHUB_SHA
+            --title "Linux $APP_VERSION (priebežný build)" \
+            --notes "Verzia: $APP_VERSION
+          Commit: $GITHUB_SHA
           Dátum: $(date -u +'%Y-%m-%d %H:%M UTC')" \
-            src-tauri/target/release/bundle/deb/*.deb \
-            src-tauri/target/release/bundle/appimage/*.AppImage
+            dist-linux/WanderHUB.CC_amd64.deb \
+            dist-linux/WanderHUB.CC_amd64.AppImage

@@ -395,6 +395,8 @@ vlastné vloženie obrázka).
 
 **Balíček a doručenie** — GitHub Actions (`ubuntu-22.04`) zbuildí `.deb` + AppImage
 pri pushi do `main` (len pri zmenách kódu) alebo ručne a nahrá ich do priebežného
-releasu `linux-latest`. `.deb` závisí od `xclip` a `wl-clipboard`, plus písma
+releasu `linux-latest` pod menami bez verzie (`WanderHUB.CC_amd64.deb`,
+`WanderHUB.CC_amd64.AppImage`). Verzia buildu je `0.1.<github.run_number>` (zapíše ju CI
+do `tauri.conf.json`), aby `apt` každý nový build bral ako vyšší. `.deb` závisí od `xclip` a `wl-clipboard`, plus písma
 `fonts-noto-color-emoji` (emoji) a `fonts-symbola` (`⎿` a ďalšie symboly Claude Code),
 ktoré čistá Ubuntu inštalácia nemá — bez nich sú v termináli štvorčeky.

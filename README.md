@@ -69,8 +69,12 @@ Repo je súkromné, takže na stiahnutie treba `gh` prihlásené tvojím GitHub 
 ```bash
 sudo apt install gh && gh auth login                # len raz
 gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.deb' --clobber
-sudo apt install ./WanderHUB*.deb
+sudo apt install ./WanderHUB.CC_amd64.deb
 ```
+
+Aktualizácia je ten istý príkaz (bez `gh auth login`), spusti ho v tom istom priečinku
+a appku potom zavri a znova otvor. Každý build má vyššiu verziu (`0.1.<číslo behu>`),
+takže `apt` ho vždy nainštaluje. Ktorá je nainštalovaná: `dpkg -l wander-hub-cc`.
 
 `apt` doinštaluje aj `xclip` a `wl-clipboard` (Claude Code cez ne číta obrázky zo
 schránky) a písma `fonts-noto-color-emoji` a `fonts-symbola` (bez nich sú namiesto
@@ -79,9 +83,10 @@ emoji a znakov `⎿` štvorčeky). Appku nájdeš v ponuke aplikácií ako **Wan
 Bez inštalácie (AppImage):
 ```bash
 gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.AppImage' --clobber
-chmod +x WanderHUB*.AppImage && ./WanderHUB*.AppImage
+chmod +x WanderHUB.CC_amd64.AppImage && ./WanderHUB.CC_amd64.AppImage
 ```
-AppImage drž na trvalom mieste (napr. `~/Apps/`). Klony naň ukazujú.
+AppImage drž na trvalom mieste (napr. `~/Apps/`). Klony naň ukazujú. Meno súboru je
+bez verzie, takže nová verzia stiahnutá na to isté miesto ho len nahradí.
 
 Release môžeš stiahnuť aj ručne: GitHub → repo → **Releases → linux-latest**.
 
