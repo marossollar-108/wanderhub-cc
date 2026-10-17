@@ -40,6 +40,8 @@ keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 arboard = { version = "3", features = ["image-data", "wayland-data-control"] }
 # rovnaká verzia ako v Cargo.lock (ťahá ju tauri/tao); na nastavenie prgname pred štartom GTK
 glib = "0.18"
+# rovnaká verzia ako v Cargo.lock; Cmd+C / Cmd+V v okne GTK (src/cmdkeys.rs)
+gtk = "0.18"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

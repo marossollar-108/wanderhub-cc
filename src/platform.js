@@ -14,26 +14,6 @@ const digitOf = (e) => {
   return /^[1-9]$/.test(e.key || '') ? Number(e.key) : 0;
 };
 
-// Kláves Super (na klávesnici od Apple Cmd; cez NoMachine príde ako Super_L). WebKitGTK ho
-// v `metaKey` nehlási spoľahlivo, preto si jeho stav pamätáme sami z keydown/keyup.
-let superHeld = false;
-const isSuperKey = (e) => /^(Meta|OS|Super|Hyper)$/.test(e.key || '') || /^(Meta|OS)(Left|Right)$/.test(e.code || '');
-
-/** Zaznamená stisk/pustenie klávesu Super; volá sa pre každý keydown/keyup (aj v testoch). */
-export function trackSuperKey(e) {
-  if (e.type === 'blur') superHeld = false;
-  else if (isSuperKey(e)) superHeld = e.type === 'keydown';
-}
-
-if (isLinux && typeof window !== 'undefined') {
-  window.addEventListener('keydown', trackSuperKey, true);
-  window.addEventListener('keyup', trackSuperKey, true);
-  window.addEventListener('blur', trackSuperKey);
-}
-
-/** Je stlačený Cmd (Linux: Super) bez Ctrl a Alt? */
-export const cmdHeld = (e) => (e.metaKey || superHeld) && !e.ctrlKey && !e.altKey;
-
 /** Číslo tabu 1…9, ktoré udalosť prepína (0 = nič). */
 function macTabIndex(e) {
   return /^[1-9]$/.test(lower(e)) ? Number(lower(e)) : 0;
@@ -62,9 +42,9 @@ const linux = {
   zoomIn: (e) => linux._c(e) && ((!e.shiftKey && e.key === '=') || e.key === '+'),
   zoomOut: (e) => linux._c(e) && !e.shiftKey && (e.key === '-' || e.key === '_'),
   zoomReset: (e) => linux._c(e) && !e.shiftKey && e.key === '0',
-  // Cmd+C / Cmd+V ako na Macu (Cmd = Super) aj Ctrl+Shift+C / Ctrl+Shift+V
-  copy: (e) => (linux._cs(e) || cmdHeld(e)) && lower(e) === 'c',
-  paste: (e) => (linux._cs(e) || cmdHeld(e)) && lower(e) === 'v',
+  // Cmd+C / Cmd+V (Super) prepíše na tieto už okno GTK (src-tauri/src/cmdkeys.rs)
+  copy: (e) => linux._cs(e) && lower(e) === 'c',
+  paste: (e) => linux._cs(e) && lower(e) === 'v',
   quit: (e) => linux._cs(e) && lower(e) === 'q',
 };
 

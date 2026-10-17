@@ -1,6 +1,7 @@
 // Backend WanderHUB CC: builder, správa stavu, menu a okno. Kontrakt príkazov: docs/spec.md
 pub mod account;
 pub mod cctheme;
+pub mod cmdkeys;
 pub mod clipboard;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod clone;
@@ -162,6 +163,10 @@ pub fn run() {
             });
             #[cfg(target_os = "macos")]
             app.set_menu(build_menu(app.handle())?)?;
+            #[cfg(target_os = "linux")]
+            if let Some(w) = app.get_webview_window("main") {
+                cmdkeys::install(&w.gtk_window()?);
+            }
             Ok(())
         });
 

@@ -394,8 +394,9 @@ Ctrl+C a Ctrl+V bez Shiftu idú na Linuxe nezmenené do claude (prerušenie / je
 vlastné vloženie obrázka).
 
 Cmd na Linuxe = kláves Super (klávesnica od Apple, cez NoMachine príde ako `Super_L`).
-WebKitGTK ho v `metaKey` nehlási spoľahlivo, preto si `platform.js` drží jeho stav
-z keydown/keyup (`trackSuperKey`, `cmdHeld`). Cmd + písmeno do claude nikdy nepíše.
+WebKitGTK ho do JS nehlási, preto Super+C / Super+V prepíše na Ctrl+Shift+C / Ctrl+Shift+V
+už hlavné okno GTK pred WebKitom (`src-tauri/src/cmdkeys.rs`); Super + iný znak zahodí,
+takže Cmd + písmeno do claude nikdy nepíše.
 
 **Balíček a doručenie** — GitHub Actions (`ubuntu-22.04`) zbuildí `.deb` + AppImage
 pri pushi do `main` (len pri zmenách kódu) alebo ručne a nahrá ich do priebežného
