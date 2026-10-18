@@ -48,5 +48,9 @@ pub fn clipboard_write_text(text: String) -> Result<(), String> {
         }
     };
     let mut cb = cb.lock().map_err(|_| "Schránka nie je dostupná.".to_string())?;
-    cb.set_text(text).map_err(|e| format!("Kopírovanie zlyhalo: {e}"))
+    let len = text.chars().count();
+    let res = cb.set_text(text).map_err(|e| format!("Kopírovanie zlyhalo: {e}"));
+    // stopa do stderr appky (na Linuxe ju zachytí log sedenia), kým sa kopírovanie neoverí
+    eprintln!("[wanderhub-cc] clipboard_write_text: {len} znakov → {res:?}");
+    res
 }
