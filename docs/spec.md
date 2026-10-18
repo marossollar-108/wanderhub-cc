@@ -386,11 +386,16 @@ Capability navyše: `core:window:allow-close` (frontend zatvára okno pri Ctrl+S
 
 **Aktualizácia (Linux a macOS, `src-tauri/src/update.rs`)**
 
-Frontend volá `update_check` pri štarte a každých 6 h: `gh release view <tag>` (repo je
+Frontend volá `update_check` pri štarte a každých 10 min: `gh release view <tag>` (repo je
 súkromné, ide cez `gh` prihlásené používateľom; `gh` sa hľadá aj v `/opt/homebrew/bin` a
 `/usr/local/bin`, lebo appka z Findera nemá Homebrew v PATH), verzia = prvé `x.y.z` v názve
 releasu, číselne vyššia než `package_info().version` → lišta pod hornou lištou
 „Aktualizovať / Neskôr“. Chýbajúce `gh`, neprihlásené `gh` či bez siete = ticho nič.
+„Aktualizovať“ nespustí inštaláciu hneď: lišta čaká, kým Claude v žiadnom tabe nepracuje
+(`src/components/claude/activity.js`: titulok terminálu od claude začína počas práce
+znakom ◐ ◑ ◒ ◓, pri čakaní na vstup ✳; overené na Claude Code 2.1.302 — výstup do
+terminálu ako signál nestačí, statusline sa prekresľuje aj pri nečinnosti). Kontrola každé
+3 s, inštalácia po dvoch kontrolách po sebe bez práce; čakanie sa dá zrušiť.
 `update_install`: `gh release download` do `<data>/update/`, inštalácia, `kill_all`,
 `app.restart()`. Frontend pred volaním uloží stav (`flushSave`).
 

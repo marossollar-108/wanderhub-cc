@@ -7,6 +7,7 @@ import { createTerminal } from '../../terminal/xtermFactory.js';
 import { pasteImage } from './pasteImage.js';
 import ContextMenu from './ContextMenu.jsx';
 import { showToast } from './toast.js';
+import { setTabTitle, forgetTab } from './activity.js';
 
 /**
  * Jeden terminál = jeden tab. Zostáva namontovaný aj skrytý (buffer sa nestratí).
@@ -84,6 +85,7 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     (code) => {
       setExitCode(code);
       setPhase('ended');
+      forgetTab(tabRef.current.id);
       // po prihlásení ukáž, KTORÝ účet sa prihlásil (prehliadač mohol mať iný, než sa čakalo)
       setLoginAccount(null);
       if (tabRef.current.kind === 'login' && code === 0) {
@@ -161,6 +163,8 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     const { term } = inst;
 
     const running = () => ptyIdRef.current && phaseRef.current === 'running';
+    // titulok od claude = či práve pracuje (aktualizácia čaká, kým nedokončí)
+    term.onTitleChange((title) => setTabTitle(tabRef.current.id, title));
 
     term.onData((data) => {
       if (running()) ptyWrite(ptyIdRef.current, data).catch(() => {});
@@ -300,6 +304,7 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
       container.removeEventListener('paste', onPaste, true);
       ro.disconnect();
       registerApi(tabRef.current.id, null);
+      forgetTab(tabRef.current.id);
       instRef.current = null;
       inst.dispose();
     };

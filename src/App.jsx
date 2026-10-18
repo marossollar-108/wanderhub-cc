@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { profileGet, onCloseRequested, appQuit, updateCheck, updateInstall } from './api.js';
 import { isLinux, isMac } from './platform.js';
+import { busyTabCount } from './components/claude/activity.js';
 import { useAppState, flushSave } from './store.js';
 import ClaudePanel from './components/claude/ClaudePanel.jsx';
 import Settings from './components/settings/Settings.jsx';
@@ -27,12 +28,18 @@ function requestQuit() {
   if (window.dispatchEvent(ev)) quitApp();
 }
 
-const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
+const UPDATE_EVERY_MS = 10 * 60 * 1000;
+const IDLE_POLL_MS = 3000;
 
-/** Novšia verzia na GitHube → lišta s „Aktualizovať“ (kontrola pri štarte a každých 6 h). */
+/**
+ * Novšia verzia na GitHube → lišta s „Aktualizovať“ (kontrola pri štarte a každých 10 min).
+ * Aktualizácia sa spustí, až keď Claude v žiadnom tabe nepracuje (viď activity.js);
+ * dovtedy lišta čaká a dá sa zrušiť.
+ */
 function useUpdate() {
   const [info, setInfo] = useState(null); // { current, latest }
-  const [state, setState] = useState('idle'); // idle | installing | error | hidden
+  const [state, setState] = useState('idle'); // idle | waiting | installing | error | hidden
+  const [busy, setBusy] = useState(0);
   const [error, setError] = useState(null);
   useEffect(() => {
     if (!isLinux && !isMac) return undefined;
@@ -44,46 +51,82 @@ function useUpdate() {
     const t = setInterval(check, UPDATE_EVERY_MS);
     return () => clearInterval(t);
   }, []);
-  const install = async () => {
-    setState('installing');
-    setError(null);
-    try {
-      await flushSave();
-      await updateInstall(); // pri úspechu sa appka reštartuje
-    } catch (e) {
-      setError(String(e));
-      setState('error');
-    }
+  useEffect(() => {
+    if (state !== 'waiting') return undefined;
+    let idleChecks = 0;
+    const tick = async () => {
+      const n = busyTabCount();
+      setBusy(n);
+      // dve kontroly po sebe bez práce, aby sa nevošlo medzi dva kroky claude
+      idleChecks = n === 0 ? idleChecks + 1 : 0;
+      if (idleChecks < 2) return;
+      clearInterval(t);
+      setState('installing');
+      setError(null);
+      try {
+        await flushSave();
+        await updateInstall(); // pri úspechu sa appka reštartuje
+      } catch (e) {
+        setError(String(e));
+        setState('error');
+      }
+    };
+    const t = setInterval(tick, IDLE_POLL_MS);
+    tick();
+    return () => clearInterval(t);
+  }, [state]);
+  return {
+    info: state === 'hidden' ? null : info,
+    state,
+    busy,
+    error,
+    install: () => setState('waiting'),
+    cancel: () => setState('idle'),
+    hide: () => setState('hidden'),
   };
-  return { info: state === 'hidden' ? null : info, state, error, install, hide: () => setState('hidden') };
 }
 
 function UpdateBar({ update }) {
-  const { info, state, error, install, hide } = update;
+  const { info, state, busy, error, install, cancel, hide } = update;
   if (!info) return null;
-  return (
-    <div className="update-bar" role="status">
-      {state === 'installing' ? (
+  if (state === 'installing') {
+    return (
+      <div className="update-bar" role="status">
         <span>
           Inštalujem verziu {info.latest}…{' '}
           {isLinux ? 'zadaj heslo v okne, ktoré vyskočí. ' : ''}Appka sa potom reštartuje.
         </span>
-      ) : (
-        <>
-          <span>
-            Je dostupná nová verzia <b>{info.latest}</b> (máš {info.current}). Appka sa po nej reštartuje, bežiace
-            session sa ukončia.
-            {isMac && ' Ak sa macOS opýta na prístup ku Keychainu, daj „Vždy povoliť“.'}
-          </span>
-          {state === 'error' && <span className="update-bar-error">{error}</span>}
-          <button className="update-bar-btn primary" onClick={install}>
-            Aktualizovať
-          </button>
-          <button className="update-bar-btn" onClick={hide}>
-            Neskôr
-          </button>
-        </>
-      )}
+      </div>
+    );
+  }
+  if (state === 'waiting') {
+    return (
+      <div className="update-bar" role="status">
+        <span>
+          {busy > 0
+            ? `Čakám, kým Claude dokončí prácu (${busy === 1 ? '1 tab' : `${busy} taby`}). Verziu ${info.latest} nainštalujem hneď potom.`
+            : `Claude nepracuje, o chvíľu inštalujem verziu ${info.latest}…`}
+        </span>
+        <button className="update-bar-btn" onClick={cancel}>
+          Zrušiť
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="update-bar" role="status">
+      <span>
+        Je dostupná nová verzia <b>{info.latest}</b> (máš {info.current}). Nainštaluje sa, keď Claude v žiadnom
+        tabe nepracuje; appka sa potom reštartuje a session sa obnovia.
+        {isMac && ' Ak sa macOS opýta na prístup ku Keychainu, daj „Vždy povoliť“.'}
+      </span>
+      {state === 'error' && <span className="update-bar-error">{error}</span>}
+      <button className="update-bar-btn primary" onClick={install}>
+        Aktualizovať
+      </button>
+      <button className="update-bar-btn" onClick={hide}>
+        Neskôr
+      </button>
     </div>
   );
 }

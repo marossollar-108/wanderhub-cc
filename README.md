@@ -33,8 +33,9 @@ xattr -cr "/Applications/WanderHUB CC.app"
 open "/Applications/WanderHUB CC.app"
 ```
 
-Ďalšie verzie si appka nájde sama: pri štarte a každých 6 hodín pozrie release a ak je
-novší, ukáže lištu **Aktualizovať**. Po kliknutí vymení appku v `/Applications`, nakopíruje
+Ďalšie verzie si appka nájde sama: pri štarte a každých 10 minút pozrie release a ak je
+novší, ukáže lištu **Aktualizovať**. Po kliknutí počká, kým Claude v žiadnom tabe
+nepracuje, potom vymení appku v `/Applications`, nakopíruje
 nový program aj do klonov a reštartuje sa (heslo netreba). macOS sa potom môže raz opýtať
 na prístup ku Keychainu: daj **Vždy povoliť**.
 
@@ -96,8 +97,9 @@ gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.deb' --cl
 sudo apt install ./WanderHUB.CC_amd64.deb
 ```
 
-Ďalšie verzie si appka nájde sama: pri štarte a každých 6 hodín pozrie release a ak je
-novší, ukáže lištu **Aktualizovať** (heslo do okna, potom sa appka reštartuje). Ručne je
+Ďalšie verzie si appka nájde sama: pri štarte a každých 10 minút pozrie release a ak je
+novší, ukáže lištu **Aktualizovať**. Po kliknutí počká, kým Claude v žiadnom tabe
+nepracuje, potom sa nainštaluje (heslo do okna) a appka sa reštartuje. Ručne je
 to ten istý príkaz (bez `gh auth login`), spustený v tom istom priečinku, a appku potom
 zavri a znova otvor. Každý build má vyššiu verziu (`0.1.<číslo behu>`),
 takže `apt` ho vždy nainštaluje. Ktorá je nainštalovaná: `dpkg -l wander-hub-cc`.
