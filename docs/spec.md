@@ -123,6 +123,8 @@ prebiť predplatné.)
     predponu `light`↔`dark` a zachovaj variant (`light-daltonized` → `dark-daltonized`).
   - `custom:<meno>`: svetlosť = `base` z `<configDir>/themes/<meno>.json` (začína na
     `light` → svetlá). Sedí → nič; nesedí alebo súbor chýba → `dark`/`light` podľa okna.
+    Výnimka: svetlé okno a `overrides.inactive` alebo `overrides.subtle` je `#rrggbb`
+    s kontrastom s bielou pod 3:1 → `light` (inak je tlmený text neviditeľný).
   - iná/neznáma hodnota → nič.
   - Výsledok ≠ nič → na koniec args `--settings` a `{"theme":"<téma>"}` (JSON cez serde).
   Dôvod: vlastná svetlá téma (napr. `custom:lamaon`, text `#14100C`) je na tmavom okne

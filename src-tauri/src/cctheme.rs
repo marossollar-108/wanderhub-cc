@@ -7,9 +7,36 @@ fn window_theme(appearance: &str) -> &'static str {
     if appearance == "light" { "light" } else { "dark" }
 }
 
+/// Čo výber potrebuje vedieť o vlastnej téme Clauda (`<config_dir>/themes/<meno>.json`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Custom {
+    pub base: String,
+    /// Tlmený text (`inactive` / `subtle` v `overrides`) je taký svetlý, že na
+    /// svetlom okne nie je vidieť (kontrast s bielou pod 3:1).
+    pub faint_too_light: bool,
+}
+
+/// Relatívna luminancia farby `#rrggbb` podľa WCAG; iný zápis → None.
+fn luminance(hex: &str) -> Option<f64> {
+    let h = hex.strip_prefix('#')?;
+    if h.len() != 6 || !h.is_ascii() {
+        return None;
+    }
+    let ch = |i: usize| -> Option<f64> {
+        let c = u8::from_str_radix(&h[i..i + 2], 16).ok()? as f64 / 255.0;
+        Some(if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) })
+    };
+    Some(0.2126 * ch(0)? + 0.7152 * ch(2)? + 0.0722 * ch(4)?)
+}
+
+/// Kontrast s bielou pod 3:1 ⇔ luminancia nad 1,05 / 3 − 0,05.
+fn too_light_for_white(hex: &str) -> bool {
+    luminance(hex).is_some_and(|l| l > 1.05 / 3.0 - 0.05)
+}
+
 /// Čistý výber témy: `None` = nechaj používateľovu tému, `Some(t)` = prepíš na `t`.
-/// `custom_base` vráti `base` vlastnej témy podľa mena (None = súbor chýba / nečitateľný).
-pub fn pick(user_theme: Option<&str>, custom_base: impl Fn(&str) -> Option<String>, appearance: &str) -> Option<String> {
+/// `custom` vráti vlastnú tému podľa mena (None = súbor chýba / nečitateľný).
+pub fn pick(user_theme: Option<&str>, custom: impl Fn(&str) -> Option<Custom>, appearance: &str) -> Option<String> {
     if appearance != "light" && appearance != "dark" {
         return None;
     }
@@ -27,8 +54,11 @@ pub fn pick(user_theme: Option<&str>, custom_base: impl Fn(&str) -> Option<Strin
         });
     }
     if let Some(name) = theme.strip_prefix("custom:") {
-        if let Some(base) = custom_base(name) {
-            if base.starts_with("light") == window_light {
+        if let Some(c) = custom(name) {
+            // svetlý základ s takmer bielym tlmeným textom (napr. custom:lamaon pre tmavé
+            // pozadie) by na svetlom okne mal neviditeľné časy, hinty aj recap
+            let unreadable = window_light && c.faint_too_light;
+            if c.base.starts_with("light") == window_light && !unreadable {
                 return None;
             }
         }
@@ -52,15 +82,18 @@ fn theme_of(path: &Path) -> Option<String> {
 /// IO obal: `theme` zo `<config_dir>/settings.json`, inak z `claude_json`; vlastné témy z `<config_dir>/themes/`.
 pub fn for_launch(config_dir: &Path, claude_json: &Path, appearance: &str) -> Option<String> {
     let user = theme_of(&config_dir.join("settings.json")).or_else(|| theme_of(claude_json));
-    let base = |name: &str| -> Option<String> {
+    let custom = |name: &str| -> Option<Custom> {
         if !valid_name(name) {
             return None;
         }
         let raw = std::fs::read_to_string(config_dir.join("themes").join(format!("{name}.json"))).ok()?;
         let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
-        v.get("base")?.as_str().map(String::from)
+        let faint_too_light = ["inactive", "subtle"]
+            .iter()
+            .any(|k| v.pointer(&format!("/overrides/{k}")).and_then(|c| c.as_str()).is_some_and(too_light_for_white));
+        Some(Custom { base: v.get("base")?.as_str()?.to_string(), faint_too_light })
     };
-    pick(user.as_deref(), base, appearance)
+    pick(user.as_deref(), custom, appearance)
 }
 
 #[cfg(test)]
@@ -74,8 +107,12 @@ mod tests {
         d
     }
 
-    fn none(_: &str) -> Option<String> {
+    fn none(_: &str) -> Option<Custom> {
         None
+    }
+
+    fn custom(base: &'static str, faint_too_light: bool) -> impl Fn(&str) -> Option<Custom> + Copy {
+        move |_| Some(Custom { base: base.to_string(), faint_too_light })
     }
 
     #[test]
@@ -92,16 +129,32 @@ mod tests {
 
     #[test]
     fn vlastna_svetla_tema_v_tmavom_okne() {
-        let b = |_: &str| Some("light".to_string());
+        let b = custom("light", false);
         assert_eq!(pick(Some("custom:lamaon"), b, "dark"), Some("dark".into()));
         assert_eq!(pick(Some("custom:lamaon"), b, "light"), None);
     }
 
     #[test]
     fn vlastna_tmava_tema_v_tmavom_okne() {
-        let b = |_: &str| Some("dark-ansi".to_string());
+        let b = custom("dark-ansi", false);
         assert_eq!(pick(Some("custom:x"), b, "dark"), None);
         assert_eq!(pick(Some("custom:x"), b, "light"), Some("light".into()));
+    }
+
+    #[test]
+    fn vlastna_svetla_tema_so_svetlym_tlmenym_textom() {
+        // v tmavom okne sa nič nemení, vo svetlom ide vstavaná light
+        assert_eq!(pick(Some("custom:lamaon"), custom("light", true), "dark"), Some("dark".into()));
+        assert_eq!(pick(Some("custom:lamaon"), custom("light", true), "light"), Some("light".into()));
+    }
+
+    #[test]
+    fn luminancia_tlmeneho_textu() {
+        assert!(too_light_for_white("#ede7e6")); // custom:lamaon, 1,2:1 na bielej
+        assert!(!too_light_for_white("#5b4a37")); // custom:lamaon-session, 8,9:1
+        assert!(!too_light_for_white("#767676")); // hranica ~4,5:1
+        assert!(!too_light_for_white("ede7e6"));
+        assert!(!too_light_for_white("#ede"));
     }
 
     #[test]
@@ -131,6 +184,9 @@ mod tests {
         let cj = t.join(".claude.json");
         assert_eq!(for_launch(&t, &cj, "dark"), Some("dark".into()));
         assert_eq!(for_launch(&t, &cj, "light"), None);
+        std::fs::write(t.join("themes/lamaon.json"), r##"{"base":"light","overrides":{"subtle":"#ede7e6"}}"##).unwrap();
+        assert_eq!(for_launch(&t, &cj, "light"), Some("light".into()));
+        assert_eq!(for_launch(&t, &cj, "dark"), Some("dark".into()));
     }
 
     #[test]
