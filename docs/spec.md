@@ -422,7 +422,9 @@ Ctrl+C a Ctrl+V bez Shiftu idú na Linuxe nezmenené do claude (prerušenie / je
 vlastné vloženie obrázka).
 Kopírovanie na Linuxe ide cez príkaz `clipboard_write_text` (arboard, jedna inštancia
 na celý beh, inak by text na X11 zmizol), lebo WebKitGTK `navigator.clipboard.writeText`
-nepustí. Pravé tlačidlo v termináli otvorí na Linuxe vlastné menu Kopírovať / Vložiť
+nepustí. Výber sa do schránky zapíše už pri označení (200 ms po poslednej zmene výberu),
+lebo xterm ho na Linuxe stráca (pri pravom kliknutí). Cmd+C a menu použijú aktuálny výber,
+inak posledný označený text; ten sa zabudne pri prvom stlačení klávesu v termináli. Pravé tlačidlo v termináli otvorí na Linuxe vlastné menu Kopírovať / Vložiť
 (natívne menu o výbere v xterme nevie).
 
 Cmd na Linuxe = kláves Super (klávesnica od Apple, cez NoMachine príde ako `Super_L`).

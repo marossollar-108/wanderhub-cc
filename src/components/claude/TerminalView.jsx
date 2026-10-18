@@ -52,6 +52,7 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
   const [loginAccount, setLoginAccount] = useState(null);
   const [menu, setMenu] = useState(null); // Linux: vlastné menu na pravom tlačidle
   const linuxCopyRef = useRef(null);
+  const lastSelectionRef = useRef(''); // Linux: posledný výber, aj keď ho xterm medzičasom zrušil
   const linuxPasteRef = useRef(null);
 
   const setPhase = useCallback(
@@ -182,13 +183,31 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
       }
     };
 
-    // Linux: výber do schránky cez Rust (WebKitGTK nepustí navigator.clipboard.writeText)
+    // Linux: výber do schránky cez Rust (WebKitGTK nepustí navigator.clipboard.writeText).
+    // Xterm výber na Linuxe stráca (napr. pri pravom kliknutí), preto sa kopíruje už pri
+    // označení a Cmd+C / menu použijú posledný výber, kým sa nezačne písať.
     const linuxCopy = () => {
-      if (!term.hasSelection()) return false;
-      clipboardWriteText(term.getSelection()).catch((e) => console.error('Kopírovanie zlyhalo:', e));
+      const text = term.hasSelection() ? term.getSelection() : lastSelectionRef.current;
+      if (!text) return false;
+      clipboardWriteText(text).catch((e) => console.error('Kopírovanie zlyhalo:', e));
       return true;
     };
     linuxCopyRef.current = linuxCopy;
+    if (isLinux) {
+      let selTimer = null;
+      term.onSelectionChange(() => {
+        if (!term.hasSelection()) return;
+        lastSelectionRef.current = term.getSelection();
+        // počas ťahania myšou sa výber mení stále, do schránky až keď sa ustáli
+        clearTimeout(selTimer);
+        selTimer = setTimeout(() => {
+          if (term.hasSelection()) linuxCopy();
+        }, 200);
+      });
+      term.onKey(() => {
+        lastSelectionRef.current = '';
+      });
+    }
     linuxPasteRef.current = linuxPaste;
 
     term.attachCustomKeyEventHandler((ev) => {
@@ -328,7 +347,7 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     e.preventDefault();
     const term = instRef.current?.term;
     const items = [];
-    if (term?.hasSelection()) items.push({ label: 'Kopírovať', onClick: () => linuxCopyRef.current?.() });
+    if (term?.hasSelection() || lastSelectionRef.current) items.push({ label: 'Kopírovať', onClick: () => linuxCopyRef.current?.() });
     items.push({ label: 'Vložiť', onClick: () => linuxPasteRef.current?.() });
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
