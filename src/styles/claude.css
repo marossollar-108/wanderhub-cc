@@ -191,10 +191,13 @@
   color: var(--text);
 }
 
+/* aktívny tab musí byť jasne odlíšený: pruh vo farbe profilu hore, tučný text, tieň */
 .claude-tab.active {
   background: var(--bg);
-  border-color: var(--border);
+  border-color: var(--text-muted);
   color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 3px 0 var(--accent), 0 1px 4px rgba(0, 0, 0, 0.18);
 }
 
 .claude-tab.colored::after {
