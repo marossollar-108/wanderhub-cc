@@ -431,9 +431,7 @@ pustení myši ho pošle sekvenciou OSC 52 (`c;<base64>`). Terminál ju obsluhuj
 dotaz `?` ignoruje. Bez toho xterm.js OSC 52 zahodí a schránka ostane prázdna.
 Kopírovanie na Linuxe ide cez príkaz `clipboard_write_text` (arboard, jedna inštancia
 na celý beh, inak by text na X11 zmizol), lebo WebKitGTK `navigator.clipboard.writeText`
-nepustí. Výber sa do schránky zapíše už pri označení (200 ms po poslednej zmene výberu),
-lebo xterm ho na Linuxe stráca (pri pravom kliknutí). Cmd+C a menu použijú aktuálny výber,
-inak posledný označený text; ten sa zabudne pri prvom stlačení klávesu v termináli. Pravé tlačidlo v termináli otvorí na Linuxe vlastné menu Kopírovať / Vložiť
+nepustí. Cmd+C a menu kopírujú výber terminálu (Shift + ťahanie myšou). Pravé tlačidlo v termináli otvorí na Linuxe vlastné menu Kopírovať / Vložiť
 (natívne menu o výbere v xterme nevie).
 
 Cmd na Linuxe = kláves Super (klávesnica od Apple, cez NoMachine príde ako `Super_L`).
