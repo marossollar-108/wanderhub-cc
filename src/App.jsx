@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { profileGet, onCloseRequested, appQuit, updateCheck, updateInstall } from './api.js';
-import { isLinux } from './platform.js';
+import { isLinux, isMac } from './platform.js';
 import { useAppState, flushSave } from './store.js';
 import ClaudePanel from './components/claude/ClaudePanel.jsx';
 import Settings from './components/settings/Settings.jsx';
@@ -29,13 +29,13 @@ function requestQuit() {
 
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
 
-/** Linux: novšia verzia na GitHube → lišta s „Aktualizovať“ (kontrola pri štarte a každých 6 h). */
+/** Novšia verzia na GitHube → lišta s „Aktualizovať“ (kontrola pri štarte a každých 6 h). */
 function useUpdate() {
   const [info, setInfo] = useState(null); // { current, latest }
   const [state, setState] = useState('idle'); // idle | installing | error | hidden
   const [error, setError] = useState(null);
   useEffect(() => {
-    if (!isLinux) return undefined;
+    if (!isLinux && !isMac) return undefined;
     const check = () =>
       updateCheck()
         .then((i) => i && setInfo(i))
@@ -64,12 +64,16 @@ function UpdateBar({ update }) {
   return (
     <div className="update-bar" role="status">
       {state === 'installing' ? (
-        <span>Inštalujem verziu {info.latest}… zadaj heslo v okne, ktoré vyskočí. Appka sa potom reštartuje.</span>
+        <span>
+          Inštalujem verziu {info.latest}…{' '}
+          {isLinux ? 'zadaj heslo v okne, ktoré vyskočí. ' : ''}Appka sa potom reštartuje.
+        </span>
       ) : (
         <>
           <span>
             Je dostupná nová verzia <b>{info.latest}</b> (máš {info.current}). Appka sa po nej reštartuje, bežiace
             session sa ukončia.
+            {isMac && ' Ak sa macOS opýta na prístup ku Keychainu, daj „Vždy povoliť“.'}
           </span>
           {state === 'error' && <span className="update-bar-error">{error}</span>}
           <button className="update-bar-btn primary" onClick={install}>

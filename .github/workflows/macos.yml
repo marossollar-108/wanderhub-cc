@@ -1,0 +1,92 @@
+name: macOS build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "package.json"
+      - "package-lock.json"
+      - "index.html"
+      - "vite.config.js"
+      - ".github/workflows/macos.yml"
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # univerzálna appka: Apple Silicon aj Intel
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test
+
+      # appka ponúkne aktualizáciu len pri vyššom čísle, preto každý build dostane
+      # 0.1.<číslo behu>. Pozor: premenovanie workflowu číslovanie behov vynuluje.
+      - name: Version from run number
+        run: |
+          node -e '
+            const fs = require("fs"), p = "src-tauri/tauri.conf.json";
+            const c = JSON.parse(fs.readFileSync(p, "utf8"));
+            c.version = c.version.split(".").slice(0, 2).join(".") + "." + process.env.GITHUB_RUN_NUMBER;
+            fs.writeFileSync(p, JSON.stringify(c, null, 2) + "\n");
+            fs.appendFileSync(process.env.GITHUB_ENV, "APP_VERSION=" + c.version + "\n");
+            console.log(c.version);
+          '
+
+      - name: Build .app
+        run: npx tauri build --target universal-apple-darwin --bundles app
+
+      # podpis len ad-hoc (bez Apple Developer účtu), ako pri `npm run release`
+      - name: Sign ad-hoc and zip
+        run: |
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/WanderHUB CC.app"
+          codesign --force --deep --sign - "$app"
+          mkdir -p dist-macos
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist-macos/WanderHUB.CC_universal.app.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wanderhub-cc-macos
+          if-no-files-found: error
+          path: dist-macos/WanderHUB.CC_universal.app.zip
+
+      - name: Publish rolling release macos-latest
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete macos-latest --cleanup-tag --yes || true
+          gh release create macos-latest \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "macOS $APP_VERSION (priebežný build)" \
+            --notes "Verzia: $APP_VERSION
+          Commit: $GITHUB_SHA
+          Dátum: $(date -u +'%Y-%m-%d %H:%M UTC')" \
+            dist-macos/WanderHUB.CC_universal.app.zip

@@ -16,7 +16,31 @@ v Docku, taby aj PIN a bežia naraz vedľa seba.
 
 ## Inštalácia na Mac
 
-### 1. Požiadavky (raz na počítač)
+### Hotová appka z GitHubu (odporúčané)
+
+Appku pre Mac (Apple Silicon aj Intel) builduje **GitHub Actions** pri každom pushi kódu do
+`main` (workflow `.github/workflows/macos.yml`) a nahrá ju do priebežného releasu
+**`macos-latest`**. Netreba Xcode, Node ani Rust, stačí Claude Code CLI a `gh` prihlásené
+GitHub účtom, ktorý má prístup k tomuto repu.
+
+```bash
+brew install gh          # alebo inštalátor z https://cli.github.com
+gh auth login            # len raz
+rm -rf "/Applications/WanderHUB CC.app"     # len ak tam už je stará appka
+gh release download macos-latest -R marossollar-108/wanderhub-cc -p '*.zip' --clobber -D ~/Downloads
+ditto -x -k ~/Downloads/WanderHUB.CC_universal.app.zip /Applications
+xattr -cr "/Applications/WanderHUB CC.app"
+open "/Applications/WanderHUB CC.app"
+```
+
+Ďalšie verzie si appka nájde sama: pri štarte a každých 6 hodín pozrie release a ak je
+novší, ukáže lištu **Aktualizovať**. Po kliknutí vymení appku v `/Applications`, nakopíruje
+nový program aj do klonov a reštartuje sa (heslo netreba). macOS sa potom môže raz opýtať
+na prístup ku Keychainu: daj **Vždy povoliť**.
+
+### Build zo zdrojového kódu
+
+#### 1. Požiadavky (raz na počítač)
 
 | čo | ako overiť | ako nainštalovať |
 |---|---|---|
@@ -27,7 +51,7 @@ v Docku, taby aj PIN a bežia naraz vedľa seba.
 
 `claude` musí byť dostupný v **login shelli** (`zsh -l`). Appka ho spúšťa práve tak.
 
-### 2. Stiahnutie a build
+#### 2. Stiahnutie a build
 
 ```bash
 cd ~/Documents/GitHub
@@ -40,7 +64,7 @@ npm run release
 `npm run release` zbuildí appku a nainštaluje ju ako **`/Applications/WanderHUB CC.app`**.
 Prvý build trvá pár minút (kompiluje sa Rust), ďalšie sú rýchle.
 
-### 3. Prvé spustenie
+### Prvé spustenie
 
 1. Otvor **WanderHUB CC** z Applications alebo cez Spotlight.
 2. Cmd+T (alebo „+“) → vyber priečinok projektu → spustí sa Claude Code.
@@ -210,6 +234,9 @@ Bez tohto riadku sa skript v appke neukáže, takže pomocné skripty zostanú s
 
 ## Aktualizácia
 
+Appky z GitHub releasu (Linux `.deb`, Mac z `macos-latest`) sa aktualizujú samy cez lištu
+**Aktualizovať**, vrátane klonov na Macu. Ručne, pri builde zo zdrojového kódu:
+
 ```bash
 cd ~/Documents/GitHub/wanderhub-cc
 git pull
@@ -233,7 +260,7 @@ Hlavnú appku aj klony pred tým zatvor (`npm run release` maže a prepisuje
 Keychainu („wanderhub-cc“): daj **Vždy povoliť**. Appka je podpísaná len lokálne
 (ad-hoc), takže každý nový build vyzerá pre Keychain ako iná appka.
 
-**Linux:** stiahni a nainštaluj nový `.deb` rovnakými príkazmi ako pri inštalácii.
+**Linux:** appka ponúkne aktualizáciu sama, ručne sú to tie isté príkazy ako pri inštalácii.
 Klony sú len spúšťače nainštalovanej appky, takže sa aktualizujú s ňou.
 
 ---
