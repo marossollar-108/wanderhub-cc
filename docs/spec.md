@@ -389,13 +389,13 @@ Capability navyše: `core:window:allow-close` (frontend zatvára okno pri Ctrl+S
 | zavrieť tab | Cmd+W | Ctrl+Shift+W |
 | prepnúť tab | Cmd+1…9 | Alt+1…9 |
 | zoom | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
-| kopírovať výber | Cmd+C | Cmd+C, Ctrl+Shift+C, Ctrl+C (len s výberom), pravé tlačidlo |
+| kopírovať výber | Cmd+C | Cmd+C alebo Ctrl+Shift+C, pravé tlačidlo |
 | vložiť (obrázok → `\x16`, inak text) | Cmd+V | Cmd+V alebo Ctrl+Shift+V (text cez `clipboard_read_text` v bracketed paste) |
 | ukončiť | Cmd+Q (menu) | Ctrl+Shift+Q (`getCurrentWindow().close()`) |
 | nový riadok | Shift+Enter | Shift+Enter |
 
-Ctrl+V bez Shiftu ide na Linuxe nezmenené do claude (jeho vlastné vloženie obrázka).
-Ctrl+C bez Shiftu: je výber → skopíruje ho a výber zruší, inak ide do claude (prerušenie).
+Ctrl+C a Ctrl+V bez Shiftu idú na Linuxe nezmenené do claude (prerušenie / jeho
+vlastné vloženie obrázka).
 Kopírovanie na Linuxe ide cez príkaz `clipboard_write_text` (arboard, jedna inštancia
 na celý beh, inak by text na X11 zmizol), lebo WebKitGTK `navigator.clipboard.writeText`
 nepustí. Pravé tlačidlo v termináli otvorí na Linuxe vlastné menu Kopírovať / Vložiť

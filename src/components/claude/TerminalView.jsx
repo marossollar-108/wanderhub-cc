@@ -201,20 +201,11 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
         return false;
       }
       if (isLinux) {
-        // Ctrl+V bez Shiftu ide nezmenené do claude (jeho vlastné vloženie obrázka)
+        // Ctrl+C / Ctrl+V bez Shiftu idú nezmenené do claude (prerušenie, vlastné vloženie obrázka)
         if (matchShortcut(ev, 'copy')) {
           if (ev.type === 'keydown') {
             ev.preventDefault();
             linuxCopy();
-          }
-          return false;
-        }
-        // Ctrl+C s výberom skopíruje a výber zruší (ďalšie Ctrl+C už preruší), bez výberu ide do claude
-        if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey && ev.key.toLowerCase() === 'c' && term.hasSelection()) {
-          if (ev.type === 'keydown') {
-            ev.preventDefault();
-            linuxCopy();
-            term.clearSelection();
           }
           return false;
         }
