@@ -157,6 +157,8 @@ Parametre v JS sú camelCase (Tauri default).
 | `clipboard_save_image` | — | `string \| null` (cesta k PNG v `<data>/paste/`) |
 | `clipboard_read_text` | — | `string \| null` (v2, viď Linux) |
 | `clipboard_write_text` | `{ text }` | — (v2, viď Linux) |
+| `update_check` | — | `{ current, latest } \| null` (Linux, viď Aktualizácia) |
+| `update_install` | — | — (pri úspechu reštart appky; chyba = text) |
 | `secure_status` | — | `{ pinSet, unlocked, accountMode, apiKeySet, lockedSeconds }` |
 | `pin_set` | `{ newPin, oldPin? }` | — (prvé nastavenie bez oldPin; PIN 4–8 číslic) |
 | `pin_unlock` | `{ pin }` | `bool` (odomkne na 15 min; 5 zlých → zámok 60 s) |
@@ -378,8 +380,20 @@ zo schránky cez `xclip` / `wl-paste`, preto ich `.deb` vyžaduje ako závislost
 | `profile_get` | — | navyše `platform: "macos" \| "linux"` |
 | `clipboard_read_text` | — | `string \| null` (text zo schránky cez Rust) |
 | `clipboard_write_text` | `{ text }` | — (text do schránky cez Rust) |
+| `update_check` / `update_install` | — | viď **Aktualizácia** nižšie (na Macu `null` / chyba) |
 
 Capability navyše: `core:window:allow-close` (frontend zatvára okno pri Ctrl+Shift+Q).
+
+**Aktualizácia (Linux, `src-tauri/src/update.rs`)**
+
+Len appka z `.deb` (`/usr/bin/wanderhub-cc`, bez `APPIMAGE`). Frontend volá `update_check`
+pri štarte a každých 6 h: `gh release view linux-latest` (repo je súkromné, ide cez `gh`
+prihlásené používateľom), verzia = prvé `x.y.z` v názve releasu, číselne vyššia než
+`package_info().version` → lišta pod hornou lištou „Aktualizovať / Neskôr“. Chýbajúce
+`gh`, neprihlásené `gh` či bez siete = ticho nič. `update_install`: `gh release download`
+do `<data>/update/`, `pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y <cesta>`
+(okno na heslo; kód 126/127 = „zrušená“), potom `kill_all` a `app.restart()`. Frontend
+pred volaním uloží stav (`flushSave`).
 
 **Skratky podľa platformy**
 

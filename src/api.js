@@ -53,6 +53,10 @@ export const profileClone = (name, color) => invoke('profile_clone', { name, col
 export const appOpen = (path) => invoke('app_open', { path });
 export const appQuit = () => invoke('app_quit');
 
+// --- aktualizácia (Linux, .deb) ---
+export const updateCheck = () => invoke('update_check');
+export const updateInstall = () => invoke('update_install');
+
 // --- eventy z Rustu (vracajú Promise<unlisten>) ---
 export const onPtyExit = (cb) => listen('pty-exit', (e) => cb(e.payload));
 export const onCloseRequested = (cb) => listen('close-requested', (e) => cb(e.payload));

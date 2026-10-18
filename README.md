@@ -72,8 +72,10 @@ gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.deb' --cl
 sudo apt install ./WanderHUB.CC_amd64.deb
 ```
 
-Aktualizácia je ten istý príkaz (bez `gh auth login`), spusti ho v tom istom priečinku
-a appku potom zavri a znova otvor. Každý build má vyššiu verziu (`0.1.<číslo behu>`),
+Ďalšie verzie si appka nájde sama: pri štarte a každých 6 hodín pozrie release a ak je
+novší, ukáže lištu **Aktualizovať** (heslo do okna, potom sa appka reštartuje). Ručne je
+to ten istý príkaz (bez `gh auth login`), spustený v tom istom priečinku, a appku potom
+zavri a znova otvor. Každý build má vyššiu verziu (`0.1.<číslo behu>`),
 takže `apt` ho vždy nainštaluje. Ktorá je nainštalovaná: `dpkg -l wander-hub-cc`.
 
 `apt` doinštaluje aj `xclip` a `wl-clipboard` (Claude Code cez ne číta obrázky zo

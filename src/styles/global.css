@@ -144,3 +144,43 @@ button {
   padding: 24px;
   color: var(--text-muted);
 }
+
+/* --- lišta s novou verziou (Linux) --- */
+.update-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.update-bar > span:first-child {
+  flex: 1;
+  min-width: 200px;
+}
+
+.update-bar-error {
+  color: var(--accent);
+}
+
+.update-bar-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.update-bar-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}

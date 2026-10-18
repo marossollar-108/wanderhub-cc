@@ -11,6 +11,7 @@ pub mod pty;
 pub mod secure;
 pub mod shell;
 pub mod state;
+pub mod update;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -199,6 +200,8 @@ pub fn run() {
             clipboard::clipboard_save_image,
             clipboard::clipboard_read_text,
             clipboard::clipboard_write_text,
+            update::update_check,
+            update::update_install,
             secure::secure_status,
             secure::pin_set,
             secure::pin_unlock,
