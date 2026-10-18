@@ -8,6 +8,7 @@ import { pasteImage } from './pasteImage.js';
 import ContextMenu from './ContextMenu.jsx';
 import { showToast } from './toast.js';
 import { setTabTitle, forgetTab } from './activity.js';
+import { decodeOsc52 } from './osc52.js';
 
 /**
  * Jeden terminál = jeden tab. Zostáva namontovaný aj skrytý (buffer sa nestratí).
@@ -165,6 +166,13 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     const running = () => ptyIdRef.current && phaseRef.current === 'running';
     // titulok od claude = či práve pracuje (aktualizácia čaká, kým nedokončí)
     term.onTitleChange((title) => setTabTitle(tabRef.current.id, title));
+    // OSC 52 = „daj toto do schránky“. Claude na celej obrazovke si myš kreslí sám a označený
+    // text po pustení myši pošle takto (xterm.js ho bez obsluhy zahodí). Zápis cez Rust.
+    term.parser.registerOscHandler(52, (data) => {
+      const text = decodeOsc52(data);
+      if (text) clipboardWriteText(text).catch((e) => showToast(`Kopírovanie zlyhalo: ${e}`, 6000));
+      return true;
+    });
 
     term.onData((data) => {
       if (running()) ptyWrite(ptyIdRef.current, data).catch(() => {});

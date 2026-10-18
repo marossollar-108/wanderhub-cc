@@ -425,6 +425,10 @@ terminálu ako signál nestačí, statusline sa prekresľuje aj pri nečinnosti)
 
 Ctrl+C a Ctrl+V bez Shiftu idú na Linuxe nezmenené do claude (prerušenie / jeho
 vlastné vloženie obrázka).
+Claude Code (2.1.302) beží na celú obrazovku so zachytávaním myši: výber kreslí sám a po
+pustení myši ho pošle sekvenciou OSC 52 (`c;<base64>`). Terminál ju obsluhuje
+(`registerOscHandler(52)`, obe platformy) a text zapíše cez `clipboard_write_text`;
+dotaz `?` ignoruje. Bez toho xterm.js OSC 52 zahodí a schránka ostane prázdna.
 Kopírovanie na Linuxe ide cez príkaz `clipboard_write_text` (arboard, jedna inštancia
 na celý beh, inak by text na X11 zmizol), lebo WebKitGTK `navigator.clipboard.writeText`
 nepustí. Výber sa do schránky zapíše už pri označení (200 ms po poslednej zmene výberu),
