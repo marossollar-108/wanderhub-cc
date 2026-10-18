@@ -198,6 +198,7 @@ pub fn run() {
             clipboard::clipboard_has_image,
             clipboard::clipboard_save_image,
             clipboard::clipboard_read_text,
+            clipboard::clipboard_write_text,
             secure::secure_status,
             secure::pin_set,
             secure::pin_unlock,

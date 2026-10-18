@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage, clipboardReadText, accountStatus } from '../../api.js';
+import { ptySpawn, ptyWrite, ptyResize, ptyKill, onPtyExit, clipboardHasImage, clipboardReadText, clipboardWriteText, accountStatus } from '../../api.js';
 import { isLinux, matchShortcut, tabShortcutIndex } from '../../platform.js';
 import { getState } from '../../store.js';
 import { bracketed } from './tabLogic.js';
 import { createTerminal } from '../../terminal/xtermFactory.js';
 import { pasteImage } from './pasteImage.js';
+import ContextMenu from './ContextMenu.jsx';
 
 /**
  * Jeden terminál = jeden tab. Zostáva namontovaný aj skrytý (buffer sa nestratí).
@@ -49,6 +50,9 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
   const [exitCode, setExitCode] = useState(null);
   const [error, setError] = useState(null);
   const [loginAccount, setLoginAccount] = useState(null);
+  const [menu, setMenu] = useState(null); // Linux: vlastné menu na pravom tlačidle
+  const linuxCopyRef = useRef(null);
+  const linuxPasteRef = useRef(null);
 
   const setPhase = useCallback(
     (next, extra = {}) => {
@@ -178,6 +182,15 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
       }
     };
 
+    // Linux: výber do schránky cez Rust (WebKitGTK nepustí navigator.clipboard.writeText)
+    const linuxCopy = () => {
+      if (!term.hasSelection()) return false;
+      clipboardWriteText(term.getSelection()).catch((e) => console.error('Kopírovanie zlyhalo:', e));
+      return true;
+    };
+    linuxCopyRef.current = linuxCopy;
+    linuxPasteRef.current = linuxPaste;
+
     term.attachCustomKeyEventHandler((ev) => {
       const mod = ev.metaKey && !ev.ctrlKey && !ev.altKey;
       if (ev.key === 'Enter' && ev.shiftKey && !mod) {
@@ -188,13 +201,20 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
         return false;
       }
       if (isLinux) {
-        // Ctrl+C / Ctrl+V bez Shiftu idú nezmenené do claude (prerušenie, vlastné vloženie obrázka)
+        // Ctrl+V bez Shiftu ide nezmenené do claude (jeho vlastné vloženie obrázka)
         if (matchShortcut(ev, 'copy')) {
           if (ev.type === 'keydown') {
             ev.preventDefault();
-            if (term.hasSelection()) {
-              navigator.clipboard.writeText(term.getSelection()).catch((e) => console.error('Kopírovanie zlyhalo:', e));
-            }
+            linuxCopy();
+          }
+          return false;
+        }
+        // Ctrl+C s výberom skopíruje a výber zruší (ďalšie Ctrl+C už preruší), bez výberu ide do claude
+        if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey && ev.key.toLowerCase() === 'c' && term.hasSelection()) {
+          if (ev.type === 'keydown') {
+            ev.preventDefault();
+            linuxCopy();
+            term.clearSelection();
           }
           return false;
         }
@@ -311,9 +331,25 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     start();
   };
 
+  // Linux: natívne menu WebKitGTK o výbere v xterme nevie (Kopírovať je sivé), preto vlastné
+  const onContextMenu = (e) => {
+    if (!isLinux) return;
+    e.preventDefault();
+    const term = instRef.current?.term;
+    const items = [];
+    if (term?.hasSelection()) items.push({ label: 'Kopírovať', onClick: () => linuxCopyRef.current?.() });
+    items.push({ label: 'Vložiť', onClick: () => linuxPasteRef.current?.() });
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  };
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    instRef.current?.term.focus();
+  }, []);
+
   return (
     <div ref={wrapRef} className={`claude-term-wrap${shown ? '' : ' hidden'}`}>
-      <div ref={containerRef} className="claude-term" />
+      <div ref={containerRef} className="claude-term" onContextMenu={onContextMenu} />
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
       {isLogin && ended && exitCode === 0 && (
         <div className="claude-overlay">
           <div className="claude-overlay-card">

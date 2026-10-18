@@ -1,5 +1,10 @@
 // Schránka: obrázok (kontrola, uloženie ako PNG do `<data>/paste/`) a text.
 use crate::state::AppState;
+use std::sync::{Mutex, OnceLock};
+
+/// Na Linuxe (X11) obsah schránky drží proces, ktorý ju nastavil. Keď sa `Clipboard`
+/// zahodí, skopírovaný text zmizne, preto zápis ide cez jednu inštanciu na celý beh.
+static WRITER: OnceLock<Mutex<arboard::Clipboard>> = OnceLock::new();
 
 #[tauri::command]
 pub fn clipboard_has_image() -> Result<bool, String> {
@@ -30,4 +35,18 @@ pub fn clipboard_save_image(app: tauri::State<'_, AppState>) -> Result<Option<St
 pub fn clipboard_read_text() -> Result<Option<String>, String> {
     let mut cb = arboard::Clipboard::new().map_err(|_| "Schránka nie je dostupná.".to_string())?;
     Ok(cb.get_text().ok().filter(|t| !t.is_empty()))
+}
+
+/// Zápis textu do schránky. Na Linuxe ho WebKitGTK cez `navigator.clipboard` nepustí.
+#[tauri::command]
+pub fn clipboard_write_text(text: String) -> Result<(), String> {
+    let cb = match WRITER.get() {
+        Some(cb) => cb,
+        None => {
+            let cb = arboard::Clipboard::new().map_err(|_| "Schránka nie je dostupná.".to_string())?;
+            WRITER.get_or_init(|| Mutex::new(cb))
+        }
+    };
+    let mut cb = cb.lock().map_err(|_| "Schránka nie je dostupná.".to_string())?;
+    cb.set_text(text).map_err(|e| format!("Kopírovanie zlyhalo: {e}"))
 }
