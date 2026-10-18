@@ -6,6 +6,7 @@ import { bracketed } from './tabLogic.js';
 import { createTerminal } from '../../terminal/xtermFactory.js';
 import { pasteImage } from './pasteImage.js';
 import ContextMenu from './ContextMenu.jsx';
+import { showToast } from './toast.js';
 
 /**
  * Jeden terminál = jeden tab. Zostáva namontovaný aj skrytý (buffer sa nestratí).
@@ -189,7 +190,9 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     const linuxCopy = () => {
       const text = term.hasSelection() ? term.getSelection() : lastSelectionRef.current;
       if (!text) return false;
-      clipboardWriteText(text).catch((e) => console.error('Kopírovanie zlyhalo:', e));
+      clipboardWriteText(text)
+        .then(() => showToast('Skopírované'))
+        .catch((e) => showToast(`Kopírovanie zlyhalo: ${e}`, 6000));
       return true;
     };
     linuxCopyRef.current = linuxCopy;
