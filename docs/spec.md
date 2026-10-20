@@ -127,6 +127,9 @@ prebiť predplatné.)
     s kontrastom s bielou pod 3:1 → `light` (inak je tlmený text neviditeľný).
   - iná/neznáma hodnota → nič.
   - Výsledok ≠ nič → na koniec args `--settings` a `{"theme":"<téma>"}` (JSON cez serde).
+  - Autocompact: `autoCompactEnabled: true` v tom istom `--settings` JSON (spolu s témou)
+    a env `CLAUDE_CODE_AUTO_COMPACT_WINDOW=350000` (konštanta `AUTO_COMPACT_WINDOW` v
+    `pty.rs`); samotné okno autocompact nezapne. Spúšťače a `login` nie.
   Dôvod: vlastná svetlá téma (napr. `custom:lamaon`, text `#14100C`) je na tmavom okne
   nečitateľná. Spúšťače (`launcher`) si tému riešia samy, `login` nič.
 - Druh `login`: args `auth login`, žiadna session.
@@ -157,8 +160,9 @@ Parametre v JS sú camelCase (Tauri default).
 | `clipboard_save_image` | — | `string \| null` (cesta k PNG v `<data>/paste/`) |
 | `clipboard_read_text` | — | `string \| null` (v2, viď Linux) |
 | `clipboard_write_text` | `{ text }` | — (v2, viď Linux) |
-| `update_check` | — | `{ current, latest } \| null` (Linux a macOS, viď Aktualizácia) |
+| `update_check` | — | `{ current, latest, ready } \| null` (Linux a macOS, viď Aktualizácia) |
 | `update_install` | — | — (pri úspechu reštart appky; chyba = text) |
+| `update_restart` | — | — (len reštart, verziu už nainštalovalo iné okno) |
 | `secure_status` | — | `{ pinSet, unlocked, accountMode, apiKeySet, lockedSeconds }` |
 | `pin_set` | `{ newPin, oldPin? }` | — (prvé nastavenie bez oldPin; PIN 4–8 číslic) |
 | `pin_unlock` | `{ pin }` | `bool` (odomkne na 15 min; 5 zlých → zámok 60 s) |
@@ -398,6 +402,11 @@ terminálu ako signál nestačí, statusline sa prekresľuje aj pri nečinnosti)
 3 s, inštalácia po dvoch kontrolách po sebe bez práce; čakanie sa dá zrušiť.
 `update_install`: `gh release download` do `<data>/update/`, inštalácia, `kill_all`,
 `app.restart()`. Frontend pred volaním uloží stav (`flushSave`).
+Viac okien naraz (hlavná appka + klony): `update_check` porovná aj verziu na disku (Linux
+`dpkg-query`, macOS `CFBundleShortVersionString` hlavnej appky). Keď ju už nainštalovalo
+iné okno (`ready: true`), lišta ponúkne len „Reštartovať“ → `update_restart` (`kill_all` +
+`app.restart()`), tiež až keď Claude nepracuje. Na macOS môže aktualizovať aj klon
+(nainštaluje do hlavnej appky aj do všetkých klonov).
 
 - Linux: tag `linux-latest`, len appka z `.deb` (`/usr/bin/wanderhub-cc`, bez `APPIMAGE`).
   `pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y <cesta>` (okno na heslo;

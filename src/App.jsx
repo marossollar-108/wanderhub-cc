@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { profileGet, onCloseRequested, appQuit, updateCheck, updateInstall } from './api.js';
+import { profileGet, onCloseRequested, appQuit, updateCheck, updateInstall, updateRestart } from './api.js';
 import { isLinux, isMac } from './platform.js';
 import { busyTabCount } from './components/claude/activity.js';
 import { useAppState, flushSave } from './store.js';
@@ -37,7 +37,7 @@ const IDLE_POLL_MS = 3000;
  * dovtedy lišta čaká a dá sa zrušiť.
  */
 function useUpdate() {
-  const [info, setInfo] = useState(null); // { current, latest }
+  const [info, setInfo] = useState(null); // { current, latest, ready }
   const [state, setState] = useState('idle'); // idle | waiting | installing | error | hidden
   const [busy, setBusy] = useState(0);
   const [error, setError] = useState(null);
@@ -65,7 +65,8 @@ function useUpdate() {
       setError(null);
       try {
         await flushSave();
-        await updateInstall(); // pri úspechu sa appka reštartuje
+        // ready = novú verziu už nainštalovalo iné okno (hlavná appka / klon), stačí reštart
+        await (info?.ready ? updateRestart() : updateInstall()); // pri úspechu sa appka reštartuje
       } catch (e) {
         setError(String(e));
         setState('error');
@@ -74,7 +75,7 @@ function useUpdate() {
     const t = setInterval(tick, IDLE_POLL_MS);
     tick();
     return () => clearInterval(t);
-  }, [state]);
+  }, [state, info]);
   return {
     info: state === 'hidden' ? null : info,
     state,
@@ -93,8 +94,9 @@ function UpdateBar({ update }) {
     return (
       <div className="update-bar" role="status">
         <span>
-          Inštalujem verziu {info.latest}…{' '}
-          {isLinux ? 'zadaj heslo v okne, ktoré vyskočí. ' : ''}Appka sa potom reštartuje.
+          {info.ready
+            ? `Reštartujem na verziu ${info.latest}…`
+            : `Inštalujem verziu ${info.latest}… ${isLinux ? 'zadaj heslo v okne, ktoré vyskočí. ' : ''}Appka sa potom reštartuje.`}
         </span>
       </div>
     );
@@ -104,8 +106,8 @@ function UpdateBar({ update }) {
       <div className="update-bar" role="status">
         <span>
           {busy > 0
-            ? `Čakám, kým Claude dokončí prácu (${busy === 1 ? '1 tab' : `${busy} taby`}). Verziu ${info.latest} nainštalujem hneď potom.`
-            : `Claude nepracuje, o chvíľu inštalujem verziu ${info.latest}…`}
+            ? `Čakám, kým Claude dokončí prácu (${busy === 1 ? '1 tab' : `${busy} taby`}). ${info.ready ? 'Reštartujem' : `Verziu ${info.latest} nainštalujem`} hneď potom.`
+            : `Claude nepracuje, o chvíľu ${info.ready ? 'reštartujem' : `inštalujem verziu ${info.latest}`}…`}
         </span>
         <button className="update-bar-btn" onClick={cancel}>
           Zrušiť
@@ -115,14 +117,21 @@ function UpdateBar({ update }) {
   }
   return (
     <div className="update-bar" role="status">
-      <span>
-        Je dostupná nová verzia <b>{info.latest}</b> (máš {info.current}). Nainštaluje sa, keď Claude v žiadnom
-        tabe nepracuje; appka sa potom reštartuje a session sa obnovia.
-        {isMac && ' Ak sa macOS opýta na prístup ku Keychainu, daj „Vždy povoliť“.'}
-      </span>
+      {info.ready ? (
+        <span>
+          Verzia <b>{info.latest}</b> je už nainštalovaná (toto okno beží na {info.current}). Reštartuje sa, keď Claude
+          v žiadnom tabe nepracuje; session sa obnovia.
+        </span>
+      ) : (
+        <span>
+          Je dostupná nová verzia <b>{info.latest}</b> (máš {info.current}). Nainštaluje sa, keď Claude v žiadnom
+          tabe nepracuje; appka sa potom reštartuje a session sa obnovia.
+          {isMac && ' Ak sa macOS opýta na prístup ku Keychainu, daj „Vždy povoliť“.'}
+        </span>
+      )}
       {state === 'error' && <span className="update-bar-error">{error}</span>}
       <button className="update-bar-btn primary" onClick={install}>
-        Aktualizovať
+        {info.ready ? 'Reštartovať' : 'Aktualizovať'}
       </button>
       <button className="update-bar-btn" onClick={hide}>
         Neskôr

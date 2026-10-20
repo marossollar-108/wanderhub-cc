@@ -30,6 +30,8 @@ const MAIN_APP: &str = "/Applications/WanderHUB CC.app";
 pub struct UpdateInfo {
     pub current: String,
     pub latest: String,
+    /// Nová verzia už je na disku (nainštalovalo ju iné okno appky) → stačí reštart.
+    pub ready: bool,
 }
 
 /// Prvé „x.y.z“ v texte.
@@ -80,12 +82,43 @@ fn updatable() -> bool {
         && std::env::current_exe().map(|e| e == Path::new("/usr/bin/wanderhub-cc")).unwrap_or(false)
 }
 
+/// Hlavná appka alebo jej klon v `/Applications` (klon aktualizuje hlavnú appku aj všetky klony).
 #[cfg(target_os = "macos")]
 fn updatable() -> bool {
-    std::env::current_exe()
-        .ok()
-        .and_then(|e| crate::profile::app_bundle_path(&e))
-        .is_some_and(|app| app == Path::new(MAIN_APP))
+    std::env::current_exe().ok().and_then(|e| crate::profile::app_bundle_path(&e)).is_some_and(|app| {
+        app == Path::new(MAIN_APP)
+            || (app.parent() == Some(Path::new("/Applications"))
+                && app.file_name().and_then(|n| n.to_str()).is_some_and(is_clone_name)
+                && app.join("Contents/Resources/profile.json").exists())
+    })
+}
+
+/// Verzia nainštalovaná na disku (môže byť novšia než bežiaca, keď ju nainštalovalo iné okno).
+#[cfg(target_os = "linux")]
+fn installed_version() -> Option<String> {
+    let out = Command::new("dpkg-query").args(["-W", "-f=${Version}", "wander-hub-cc"]).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn installed_version() -> Option<String> {
+    let plist = Path::new(MAIN_APP).join("Contents/Info.plist");
+    let out = Command::new("plutil").args(["-extract", "CFBundleShortVersionString", "raw"]).arg(plist).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Čistá časť kontroly: bežiaca verzia, názov releasu a verzia na disku → čo ponúknuť.
+pub fn decide(current: &str, release_name: &str, installed: Option<&str>) -> Option<UpdateInfo> {
+    let on_disk = installed.and_then(|v| newer(v, current));
+    match (newer(release_name, current), on_disk) {
+        // na disku je už to, čo ponúka GitHub (alebo novšie) → len reštart
+        (Some(latest), Some(disk)) if parse_version(&disk) >= parse_version(&latest) => {
+            Some(UpdateInfo { current: current.into(), latest: disk, ready: true })
+        }
+        (Some(latest), _) => Some(UpdateInfo { current: current.into(), latest, ready: false }),
+        (None, Some(disk)) => Some(UpdateInfo { current: current.into(), latest: disk, ready: true }),
+        (None, None) => None,
+    }
 }
 
 /// Novšia verzia na GitHube, inak `None` (aj keď `gh` chýba, nie je prihlásené alebo nie je sieť).
@@ -97,17 +130,19 @@ pub async fn update_check(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, S
         return Ok(None);
     }
     let current = app.package_info().version.to_string();
-    let out = tauri::async_runtime::spawn_blocking(|| {
-        Command::new(gh()).args(["release", "view", TAG, "-R", REPO, "--json", "name", "-q", ".name"]).output()
+    let (name, installed) = tauri::async_runtime::spawn_blocking(|| {
+        let name = Command::new(gh())
+            .args(["release", "view", TAG, "-R", REPO, "--json", "name", "-q", ".name"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        (name, installed_version())
     })
     .await
     .map_err(|e| e.to_string())?;
-    let Ok(out) = out else { return Ok(None) };
-    if !out.status.success() {
-        return Ok(None);
-    }
-    let name = String::from_utf8_lossy(&out.stdout);
-    Ok(newer(&name, &current).map(|latest| UpdateInfo { current, latest }))
+    Ok(decide(&current, &name, installed.as_deref()))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -209,6 +244,14 @@ pub async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     app.restart()
 }
 
+/// Len reštart (novú verziu už nainštalovalo iné okno appky). Bežiace session sa ukončia.
+#[tauri::command]
+pub fn update_restart(app: tauri::AppHandle) {
+    use tauri::Manager;
+    crate::pty::kill_all(&app.state::<crate::state::AppState>());
+    app.restart()
+}
+
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 #[tauri::command]
 pub async fn update_install(_app: tauri::AppHandle) -> Result<(), String> {
@@ -225,6 +268,22 @@ mod tests {
         assert_eq!(parse_version("0.2.0"), Some((0, 2, 0)));
         assert_eq!(parse_version("Linux (priebežný build)"), None);
         assert_eq!(parse_version("1.2"), None);
+    }
+
+    #[test]
+    fn co_ponuknut() {
+        let r = |c: &str, n: &str, i: Option<&str>| decide(c, n, i).map(|u| (u.latest, u.ready));
+        // nová na GitHube, na disku stará → sťahovať
+        assert_eq!(r("0.1.5", "macOS 0.1.6 (priebežný build)", Some("0.1.5")), Some(("0.1.6".into(), false)));
+        // iné okno už nainštalovalo → len reštart
+        assert_eq!(r("0.1.5", "macOS 0.1.6 (priebežný build)", Some("0.1.6")), Some(("0.1.6".into(), true)));
+        // na GitHube ešte novšia než na disku → sťahovať tú
+        assert_eq!(r("0.1.5", "macOS 0.1.7 (priebežný build)", Some("0.1.6")), Some(("0.1.7".into(), false)));
+        // GitHub nedostupný, na disku novšia → reštart
+        assert_eq!(r("0.1.5", "", Some("0.1.6")), Some(("0.1.6".into(), true)));
+        // všetko aktuálne
+        assert_eq!(r("0.1.6", "macOS 0.1.6 (priebežný build)", Some("0.1.6")), None);
+        assert_eq!(r("0.1.6", "", None), None);
     }
 
     #[test]

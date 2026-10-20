@@ -56,6 +56,7 @@ export const appQuit = () => invoke('app_quit');
 // --- aktualizácia (Linux, .deb) ---
 export const updateCheck = () => invoke('update_check');
 export const updateInstall = () => invoke('update_install');
+export const updateRestart = () => invoke('update_restart');
 
 // --- eventy z Rustu (vracajú Promise<unlisten>) ---
 export const onPtyExit = (cb) => listen('pty-exit', (e) => cb(e.payload));

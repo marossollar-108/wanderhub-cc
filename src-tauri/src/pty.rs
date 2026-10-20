@@ -14,6 +14,8 @@ use crate::state::{base_dir_setting, load_state_file, AppState};
 
 const COALESCE_BYTES: usize = 32 * 1024;
 const COALESCE_WINDOW: Duration = Duration::from_millis(8);
+/// Pri koľkých tokenoch kontextu claude session spustí autocompact.
+const AUTO_COMPACT_WINDOW: &str = "350000";
 
 pub struct PtyHandle {
     master: Box<dyn MasterPty + Send>,
@@ -123,6 +125,8 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
     } else {
         let (id, resumed) = account::pick_session(&launch.session_config_dir, opts.session_id.as_deref());
         let mut args = shell::session_args(&id, resumed);
+        // autocompact zapnutý vždy (okno je v env, viď nižšie); samotné okno ho nezapne
+        let mut settings = serde_json::json!({"autoCompactEnabled": true});
         // téma Claude Code zladená so svetlosťou okna (argumenty idú pozične, nikdy zreťazené)
         if let Some(ap @ ("light" | "dark")) = opts.appearance.as_deref() {
             let claude_json = match &launch.env_config_dir {
@@ -130,14 +134,18 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
                 Some(d) => d.join(".claude.json"),
             };
             if let Some(t) = crate::cctheme::for_launch(&launch.session_config_dir, &claude_json, ap) {
-                args.push("--settings".to_string());
-                args.push(serde_json::json!({"theme": t}).to_string());
+                settings["theme"] = t.into();
             }
         }
+        args.push("--settings".to_string());
+        args.push(settings.to_string());
         (id, resumed, args)
     };
 
-    let env = shell::build_env(std::env::vars(), &account::home(), launch.env_config_dir.as_deref(), api_key.as_deref());
+    let mut env = shell::build_env(std::env::vars(), &account::home(), launch.env_config_dir.as_deref(), api_key.as_deref());
+    if opts.kind != "login" && launcher_script.is_none() {
+        env.insert("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), AUTO_COMPACT_WINDOW.into());
+    }
     let login_shell = shell::login_shell();
     let mut cmd = CommandBuilder::new(&login_shell);
     cmd.env_clear();

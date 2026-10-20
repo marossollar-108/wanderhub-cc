@@ -202,6 +202,7 @@ pub fn run() {
             clipboard::clipboard_write_text,
             update::update_check,
             update::update_install,
+            update::update_restart,
             secure::secure_status,
             secure::pin_set,
             secure::pin_unlock,
