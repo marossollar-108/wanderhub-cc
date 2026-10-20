@@ -25,7 +25,24 @@ function accountLabel(text) {
   }
 }
 
-export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessions, onRuntime, onSessionId, registerApi, onLoginDone }) {
+/**
+ * `shown` = tab je na obrazovke; `focused` = je to aktívny tab (dostane fokus).
+ * `pane` = { index, count } pri zobrazení vedľa seba, inak null (celé okno).
+ */
+export default function TerminalView({
+  tab,
+  shown,
+  focused = shown,
+  pane = null,
+  onActivate,
+  theme,
+  fontZoom,
+  restoreSessions,
+  onRuntime,
+  onSessionId,
+  registerApi,
+  onLoginDone,
+}) {
   const wrapRef = useRef(null);
   const containerRef = useRef(null);
   const instRef = useRef(null);
@@ -321,15 +338,15 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
     fitAndSync();
   }, [theme, fontZoom, activated, fitAndSync]);
 
-  // Zobrazenie tabu: prepočítaj veľkosť a daj fokus
+  // Zobrazenie tabu: prepočítaj veľkosť; fokus dostane len aktívny tab
   useEffect(() => {
     if (!shown || !instRef.current) return undefined;
     const raf = requestAnimationFrame(() => {
       fitAndSync();
-      instRef.current?.term.focus();
+      if (focused) instRef.current?.term.focus();
     });
     return () => cancelAnimationFrame(raf);
-  }, [shown, activated, fitAndSync]);
+  }, [shown, focused, activated, fitAndSync]);
 
   const ended = phase === 'ended';
   const failed = phase === 'error';
@@ -355,7 +372,13 @@ export default function TerminalView({ tab, shown, theme, fontZoom, restoreSessi
   }, []);
 
   return (
-    <div ref={wrapRef} className={`claude-term-wrap${shown ? '' : ' hidden'}`}>
+    <div
+      ref={wrapRef}
+      className={`claude-term-wrap${shown ? '' : ' hidden'}${pane ? ' pane' : ''}${pane?.index === 0 ? ' first' : ''}${pane && focused ? ' focused' : ''}`}
+      style={pane ? { left: `${(pane.index * 100) / pane.count}%`, width: `${100 / pane.count}%` } : undefined}
+      // klik do panelu vedľa seba ho spraví aktívnym (šablóny, pustenie súboru, skratky idú doň)
+      onPointerDownCapture={() => pane && !focused && onActivate?.(tab.id)}
+    >
       <div ref={containerRef} className="claude-term" onContextMenu={onContextMenu} />
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
       {isLogin && ended && exitCode === 0 && (

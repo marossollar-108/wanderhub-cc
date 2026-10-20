@@ -198,10 +198,10 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
   },
   terminalThemes: [ /* vlastné témy, tvar nižšie */ ],
   templates: [ { id, name, content, mode: "insert" | "send", color } ],
-  tabs: [ { id, label, color, folder, groupId, sessionId, themeId? } ],  // themeId: vlastná téma okna tabu
+  tabs: [ { id, label, color, folder, groupId, sessionId, themeId?, pinned? } ],  // themeId: vlastná téma okna tabu
   folderThemes: { "<folder>": "<themeId>" },  // téma okna, ktorú mal priečinok naposledy
   activeTabId: "…",
-  groups: [ { id, name, color, collapsed } ]
+  groups: [ { id, name, color, collapsed, split? } ]  // split: id tabov zobrazených vedľa seba
 }
 ```
 
@@ -266,6 +266,17 @@ Udalosti na `window` medzi App a Claude panelom:
   dvojklikom, farba, zatvorenie (potvrdenie, ak beží), ťahanie, **skupiny**
   (vytvoriť, premenovať, farba, zbaliť, pretiahnuť tab do skupiny). Predloha:
   `~/Documents/GitHub/wander-hub/src/components/ClaudePanel.jsx`.
+- **Vedľa seba:** pravý klik na skupinu → „Zobraziť celú skupinu vedľa seba“ / „Zrušiť
+  zobrazenie vedľa seba“; pravý klik na tab v skupine → „Zobraziť vedľa seba“ (zapnúť/vypnúť
+  jeden tab, pridanie vezme aj aktívny tab skupiny). Keď je aktívny tab v `group.split`,
+  okno sa rovnomerne rozdelí na šírku medzi všetky taby z `split` (poradie podľa lišty);
+  klik do panelu ho spraví aktívnym (linka vo farbe profilu hore). Vybratý tab sa ukáže sám
+  na celé okno. Pod dva taby sa `split` zmaže. Značka ▥ na skupine aj na jej tabe.
+  Logika: `withGroupSplit`, `withTabSplit`, `visiblePanes` v `tabLogic.js`.
+- **Pripnutý tab** (`pinned`): pravý klik → „Pripnúť vľavo“ / „Odopnúť“. Pripnuté taby sú
+  v lište úplne vľavo, pred skupinami, nie sú v žiadnej skupine; značka 📌, prerušovaný
+  okraj, za posledným oddeľovač. Zobrazuje sa ako bežný tab (len po kliknutí). Ťahanie
+  medzi pripnuté pripne, inam odopne. Logika: `withPinned`, `normalizeGroups`.
 - Neaktívne taby ostávajú namontované (buffer sa nestratí); pri zobrazení `fit()`.
 - Po štarte obnov taby; ak `restoreSessions`, `pty_spawn` so `sessionId` → `--resume`.
 - Ukončená session: prekrytie „Session skončila“ + „Spustiť znova“.

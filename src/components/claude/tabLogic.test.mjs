@@ -34,3 +34,78 @@ test('zapamätaná téma priečinka platí len, kým téma existuje', () => {
   assert.equal(folderThemeFor({}, 'KOMPAS', themes), null);
   assert.equal(folderThemeFor(undefined, '', themes), null);
 });
+
+test('vedľa seba: celá skupina, výber tabu, upratanie', async () => {
+  const { withGroupSplit, withTabSplit, visiblePanes, inSplit, withTabs } = await import('./tabLogic.js');
+  const base = {
+    tabs: [
+      { id: 'a', groupId: 'g' },
+      { id: 'b', groupId: 'g' },
+      { id: 'c', groupId: 'g' },
+      { id: 'x', groupId: null },
+    ],
+    groups: [{ id: 'g', name: 'G' }],
+  };
+  let s = withGroupSplit(base, 'g', true);
+  assert.deepEqual(s.groups[0].split, ['a', 'b', 'c']);
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'b'), ['a', 'b', 'c']);
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'x'), ['x']);
+
+  // vypnutý tab sa zobrazí sám na celé okno, ostatné ostanú vedľa seba
+  s = withTabSplit(s, 'b', false);
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'b'), ['b']);
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'c'), ['a', 'c']);
+  assert.equal(inSplit(s.groups, s.tabs[1]), false);
+
+  // pod dva taby sa zobrazenie zruší
+  s = withTabSplit(s, 'c', false);
+  assert.equal(s.groups[0].split, undefined);
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'a'), ['a']);
+
+  // opätovné zapnutie tabu, poradie podľa lišty
+  s = withTabSplit(s, 'c', true, 'a');
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'c'), ['a', 'c']);
+  s = withTabSplit(s, 'b', true, 'a');
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'a'), ['a', 'b', 'c']);
+
+  // tab vybratý zo skupiny vypadne aj zo zobrazenia
+  s = withTabs(s, s.tabs.map((t) => (t.id === 'a' ? { ...t, groupId: null } : t)));
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'b'), ['b', 'c']);
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'a'), ['a']);
+
+  // aktívny tab mimo skupiny: partnerom je prvý iný tab skupiny
+  s = withTabSplit(withGroupSplit(s, 'g', false), 'c', true, 'x');
+  assert.deepEqual(visiblePanes(s.tabs, s.groups, 'c'), ['b', 'c']);
+
+  // vypnutie celej skupiny
+  s = withGroupSplit(withGroupSplit(s, 'g', true), 'g', false);
+  assert.equal(s.groups[0].split, undefined);
+});
+
+test('pripnutie: vľavo pred skupinami, mimo skupiny, ťahanie', async () => {
+  const { withPinned, withGroupSplit, moveTabNear, moveTabToGroupEnd, withTabs } = await import('./tabLogic.js');
+  const base = {
+    tabs: [
+      { id: 'a', groupId: 'g' },
+      { id: 'b', groupId: 'g' },
+      { id: 'x', groupId: null },
+      { id: 'y', groupId: null },
+    ],
+    groups: [{ id: 'g', name: 'G' }],
+  };
+  let s = withPinned(withGroupSplit(base, 'g', true), 'y', true);
+  assert.deepEqual(s.tabs.map((t) => t.id), ['y', 'a', 'b', 'x']);
+  s = withPinned(s, 'b', true);
+  assert.deepEqual(s.tabs.map((t) => t.id), ['y', 'b', 'a', 'x']);
+  assert.equal(s.tabs[1].groupId, null); // pripnutý vypadne zo skupiny
+  assert.equal(s.groups[0].split, undefined); // skupine ostal jeden tab vedľa seba
+  s = withPinned(s, 'y', false);
+  assert.deepEqual(s.tabs.map((t) => t.id), ['b', 'y', 'a', 'x']);
+  assert.equal(s.tabs[1].pinned, false);
+  // ťahanie medzi pripnuté pripne, do skupiny odopne
+  s = withTabs(s, moveTabNear(s.tabs, 'x', 'b', 'right'));
+  assert.deepEqual(s.tabs.map((t) => [t.id, Boolean(t.pinned)]), [['b', true], ['x', true], ['y', false], ['a', false]]);
+  s = withTabs(s, moveTabToGroupEnd(s.tabs, 'b', 'g'));
+  assert.deepEqual(s.tabs.map((t) => t.id), ['x', 'y', 'a', 'b']);
+  assert.equal(s.tabs[3].pinned, false);
+});

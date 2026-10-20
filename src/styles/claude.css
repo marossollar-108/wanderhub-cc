@@ -23,6 +23,26 @@
   display: none;
 }
 
+/* zobrazenie vedľa seba: šírku a pozíciu (left/width) dáva TerminalView */
+.claude-term-wrap.pane {
+  right: auto;
+}
+
+.claude-term-wrap.pane:not(.first) {
+  border-left: 1px solid var(--border);
+}
+
+/* aktívny panel: linka hore (cez ::after, inak by ju prekryl terminál) */
+.claude-term-wrap.pane.focused::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
 .claude-term {
   width: 100%;
   height: 100%;
@@ -213,6 +233,47 @@
 
 .claude-tab.in-group {
   border-bottom-color: var(--group, var(--border));
+}
+
+/* pripnutý tab: vľavo pred skupinami, prerušovaný okraj, za posledným oddeľovač */
+.claude-tab.pinned {
+  border-style: dashed;
+  border-color: var(--text-muted);
+}
+
+.claude-tab.pinned.active {
+  border-style: solid;
+}
+
+.claude-tab.last-pinned {
+  margin-right: 10px;
+}
+
+.claude-tab.last-pinned::before {
+  content: '';
+  position: absolute;
+  right: -7px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--border);
+}
+
+.claude-tab-pin {
+  font-size: 10px;
+}
+
+/* vedľa seba: značka ▥ na tabe aj skupine, tab má okraj v farbe skupiny */
+.claude-split-mark {
+  font-weight: 700;
+}
+
+.claude-tab.split {
+  border-bottom-width: 2px;
+}
+
+.claude-group.split {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55);
 }
 
 .claude-tab.dragging {

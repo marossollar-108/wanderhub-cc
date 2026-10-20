@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import ContextMenu from './ContextMenu.jsx';
 import InlineInput from './InlineInput.jsx';
 import { shortcutLabel } from '../../platform.js';
+import { inSplit } from './tabLogic.js';
 
 const DRAG_THRESHOLD = 5;
 
@@ -94,6 +95,16 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
           onClick: () => actions.setTabTheme(tab.id, th.id),
         }),
       );
+      items.push(
+        { type: 'sep' },
+        tab.pinned
+          ? { label: 'Odopnúť', onClick: () => actions.pinTab(tab.id, false) }
+          : { label: 'Pripnúť vľavo', onClick: () => actions.pinTab(tab.id, true) },
+      );
+      if (tab.groupId && tabs.filter((t) => t.groupId === tab.groupId).length > 1) {
+        const on = inSplit(groups, tab);
+        items.push({ label: 'Zobraziť vedľa seba', checked: on, onClick: () => actions.splitTab(tab.id, !on) });
+      }
       items.push({ type: 'sep' }, { type: 'title', label: 'Skupina' });
       groups
         .filter((g) => g.id !== tab.groupId)
@@ -115,10 +126,20 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
 
   const openGroupMenu = (e, group) => {
     e.preventDefault();
+    const split = group.split?.length >= 2;
+    const size = tabs.filter((t) => t.groupId === group.id).length;
     setMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
+        ...(split || size > 1
+          ? [
+              split
+                ? { label: 'Zrušiť zobrazenie vedľa seba', onClick: () => actions.splitGroup(group.id, false) }
+                : { label: 'Zobraziť celú skupinu vedľa seba', onClick: () => actions.splitGroup(group.id, true) },
+              { type: 'sep' },
+            ]
+          : []),
         { label: 'Premenovať', onClick: () => setEditingGroup(group.id) },
         { type: 'title', label: 'Farba' },
         { type: 'colors', value: group.color, onPick: (c) => actions.setGroupColor(group.id, c) },
@@ -157,7 +178,7 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
             <div
               key={`g-${g.id}`}
               data-group-id={g.id}
-              className={`claude-group${g.collapsed ? ' collapsed' : ''}${overClass('group', g.id)}`}
+              className={`claude-group${g.collapsed ? ' collapsed' : ''}${g.split?.length >= 2 ? ' split' : ''}${overClass('group', g.id)}`}
               style={g.color ? { '--group': g.color } : undefined}
               onContextMenu={(e) => openGroupMenu(e, g)}
               onClick={() => editingGroup !== g.id && actions.toggleGroup(g.id)}
@@ -165,6 +186,11 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
               title="Klik zbalí/rozbalí, dvojklik premenuje"
             >
               <span className="claude-group-caret">{g.collapsed ? '▸' : '▾'}</span>
+              {g.split?.length >= 2 && (
+                <span className="claude-split-mark" title="Taby skupiny sa zobrazujú vedľa seba">
+                  ▥
+                </span>
+              )}
               {editingGroup === g.id ? (
                 <InlineInput
                   value={g.name}
@@ -182,6 +208,8 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
           );
         }
         const t = it.tab;
+        const split = inSplit(groups, t);
+        const lastPinned = t.pinned && !tabs[tabs.indexOf(t) + 1]?.pinned;
         const status = runtime[t.id]?.status || 'idle';
         const dotState = status === 'running' ? 'running' : status === 'ended' || status === 'error' ? 'ended' : 'idle';
         const style = {};
@@ -194,7 +222,8 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
             data-droppable={t.kind === 'login' ? undefined : ''}
             className={
               `claude-tab${t.id === activeId ? ' active' : ''}${it.group ? ' in-group' : ''}` +
-              `${t.color ? ' colored' : ''}${drag?.id === t.id ? ' dragging' : ''}${overClass('tab', t.id)}`
+              `${t.color ? ' colored' : ''}${t.pinned ? ' pinned' : ''}${lastPinned ? ' last-pinned' : ''}` +
+              `${split ? ' split' : ''}${drag?.id === t.id ? ' dragging' : ''}${overClass('tab', t.id)}`
             }
             style={style}
             onPointerDown={(e) => onTabPointerDown(e, t)}
@@ -214,6 +243,16 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
               />
             ) : (
               <span className="claude-tab-label">
+                {t.pinned && (
+                  <span className="claude-tab-pin" title="Pripnutý tab">
+                    📌{' '}
+                  </span>
+                )}
+                {split && (
+                  <span className="claude-split-mark" title="Zobrazuje sa vedľa seba s ďalšími tabmi skupiny">
+                    ▥{' '}
+                  </span>
+                )}
                 {t.launcher && (
                   <span className="claude-tab-launcher" title={`Spúšťač: ${t.launcher}${t.launcherArgs ? ` ${t.launcherArgs}` : ''}`}>
                     ▸{' '}

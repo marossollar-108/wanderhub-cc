@@ -23,8 +23,12 @@ import {
   moveTabNear,
   moveTabToGroupEnd,
   newId,
+  visiblePanes,
   withTabs,
   withFolderTheme,
+  withGroupSplit,
+  withPinned,
+  withTabSplit,
 } from './tabLogic.js';
 
 const LOGIN_LABEL = 'Prihlásenie';
@@ -186,14 +190,14 @@ export default function ClaudePanel({ isVisible }) {
   const groupActions = {
     assignGroup: (tabId, groupId) =>
       updateState((s) =>
-        withTabs(s, s.tabs.map((t) => (t.id === tabId ? { ...t, groupId: groupId || null } : t))),
+        withTabs(s, s.tabs.map((t) => (t.id === tabId ? { ...t, groupId: groupId || null, pinned: false } : t))),
       ),
     newGroupFromTab: (tabId) => {
       const id = newId('grp');
       updateState((s) =>
         withTabs(
           s,
-          s.tabs.map((t) => (t.id === tabId ? { ...t, groupId: id } : t)),
+          s.tabs.map((t) => (t.id === tabId ? { ...t, groupId: id, pinned: false } : t)),
           [...s.groups, { id, name: `Skupina ${s.groups.length + 1}`, color: null, collapsed: false }],
         ),
       );
@@ -216,6 +220,21 @@ export default function ClaudePanel({ isVisible }) {
     moveTab: (dragged, target, side) => updateState((s) => withTabs(s, moveTabNear(s.tabs, dragged, target, side))),
     dropOnGroup: (dragged, groupId) => updateState((s) => withTabs(s, moveTabToGroupEnd(s.tabs, dragged, groupId))),
     dropToEnd: (dragged) => updateState((s) => withTabs(s, moveTabToGroupEnd(s.tabs, dragged, null))),
+    // vedľa seba: celá skupina naraz, alebo jednotlivé taby (pridanie berie aj aktívny tab skupiny)
+    splitGroup: (groupId, on) => {
+      updateState((s) => withGroupSplit(s, groupId, on));
+      const active = live.current.tabs.find((t) => t.id === live.current.activeId);
+      if (on && active?.groupId !== groupId) {
+        const first = getState().tabs.find((t) => t.groupId === groupId);
+        if (first) select(first.id);
+      }
+    },
+    splitTab: (tabId, on) => {
+      updateState((s) => withTabSplit(s, tabId, on, live.current.activeId));
+      // tab vybratý z „vedľa seba“ sa ukáže sám na celé okno
+      select(tabId);
+    },
+    pinTab: (tabId, on) => updateState((s) => withPinned(s, tabId, on)),
   };
 
   const barActions = {
@@ -345,6 +364,9 @@ export default function ClaudePanel({ isVisible }) {
     };
   }, []);
 
+  // taby na obrazovke: aktívny, alebo celé „vedľa seba“, v ktorom je
+  const panes = isVisible ? visiblePanes(tabs, groups, activeId) : [];
+
   // --- šablóny ---
   const activeRuntime = activeId ? runtime[activeId] : null;
   const activeRunning = activeRuntime?.status === 'running';
@@ -364,7 +386,14 @@ export default function ClaudePanel({ isVisible }) {
       {host &&
         createPortal(
           <>
-            <TabBar tabs={tabs} groups={groups} activeId={activeId} runtime={runtime} actions={barActions} themes={allThemes} />
+            <TabBar
+              tabs={tabs}
+              groups={groups}
+              activeId={activeId}
+              runtime={runtime}
+              actions={barActions}
+              themes={allThemes}
+            />
             <FontZoom
               zoom={settings.fontZoom || 0}
               onSmaller={() => zoomFromBar(-1)}
@@ -379,7 +408,10 @@ export default function ClaudePanel({ isVisible }) {
           <TerminalView
             key={t.id}
             tab={t}
-            shown={isVisible && t.id === activeId}
+            shown={panes.includes(t.id)}
+            focused={t.id === activeId}
+            pane={panes.length > 1 ? { index: panes.indexOf(t.id), count: panes.length } : null}
+            onActivate={select}
             theme={resolveTabTheme({ terminalThemes: customThemes, settings }, t)}
             fontZoom={settings.fontZoom}
             restoreSessions={settings.restoreSessions}
