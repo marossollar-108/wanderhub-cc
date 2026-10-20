@@ -6,7 +6,7 @@ import { ptyKill, ptyWrite } from '../../api.js';
 import { isLinux, matchShortcut, tabShortcutIndex, shortcutLabel } from '../../platform.js';
 import { useAppState, updateState, getState } from '../../store.js';
 import { BUILTIN_THEMES, resolveTabTheme } from '../../terminal/themes.js';
-import TabBar from './TabBar.jsx';
+import TabBar, { FontZoom } from './TabBar.jsx';
 import TerminalView from './TerminalView.jsx';
 import TemplateBar from './TemplateBar.jsx';
 import NewTabDialog from './NewTabDialog.jsx';
@@ -249,6 +249,12 @@ export default function ClaudePanel({ isVisible }) {
       return z === s.settings.fontZoom ? s : { ...s, settings: { ...s.settings, fontZoom: z } };
     });
 
+  // tlačidlá A− / A+ v lište: po kliknutí späť fokus do aktívneho vlákna
+  const zoomFromBar = (d) => {
+    changeZoom((z) => z + d);
+    apisRef.current[live.current.activeId]?.focus();
+  };
+
   // --- klávesy (nový/zavrieť/prepnúť tab, zoom, ukončenie podľa platformy); kopírovanie, vkladanie a Shift+Enter rieši terminál ---
   const keyRef = useRef(null);
   keyRef.current = (e) => {
@@ -357,7 +363,14 @@ export default function ClaudePanel({ isVisible }) {
     <div className="claude-panel">
       {host &&
         createPortal(
-          <TabBar tabs={tabs} groups={groups} activeId={activeId} runtime={runtime} actions={barActions} themes={allThemes} />,
+          <>
+            <TabBar tabs={tabs} groups={groups} activeId={activeId} runtime={runtime} actions={barActions} themes={allThemes} />
+            <FontZoom
+              zoom={settings.fontZoom || 0}
+              onSmaller={() => zoomFromBar(-1)}
+              onBigger={() => zoomFromBar(1)}
+            />
+          </>,
           host,
         )}
 

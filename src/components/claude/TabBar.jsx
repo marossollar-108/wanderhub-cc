@@ -243,3 +243,21 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
     </div>
   );
 }
+
+/**
+ * Veľkosť písma vo všetkých vláknach (settings.fontZoom, ukladá sa, platí aj pre nové).
+ * To isté robia skratky zoomu; rozsah stráži `changeZoom` v ClaudePanel.
+ */
+export function FontZoom({ zoom, onSmaller, onBigger }) {
+  const label = zoom === 0 ? 'Veľkosť písma: predvolená' : `Veľkosť písma: ${zoom > 0 ? '+' : ''}${zoom}`;
+  return (
+    <div className="claude-zoom" title={label}>
+      <button className="claude-zoom-btn" aria-label="Menšie písmo" onClick={onSmaller}>
+        A−
+      </button>
+      <button className="claude-zoom-btn big" aria-label="Väčšie písmo" onClick={onBigger}>
+        A+
+      </button>
+    </div>
+  );
+}

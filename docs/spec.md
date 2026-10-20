@@ -427,6 +427,7 @@ iné okno (`ready: true`), lišta ponúkne len „Reštartovať“ → `update_r
 | zavrieť tab | Cmd+W | Ctrl+Shift+W |
 | prepnúť tab | Cmd+1…9 | Alt+1…9 |
 | zoom | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| zoom tlačidlami | A− / A+ vpravo v lište tabov | A− / A+ vpravo v lište tabov |
 | kopírovať výber | Cmd+C | Cmd+C alebo Ctrl+Shift+C, pravé tlačidlo |
 | vložiť (obrázok → `\x16`, inak text) | Cmd+V | Cmd+V alebo Ctrl+Shift+V (text cez `clipboard_read_text` v bracketed paste) |
 | ukončiť | Cmd+Q (menu) | Ctrl+Shift+Q (`getCurrentWindow().close()`) |

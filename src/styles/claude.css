@@ -295,6 +295,38 @@
   color: var(--text);
 }
 
+/* --- veľkosť písma (vpravo v lište, mimo posúvania tabov) --- */
+.claude-zoom {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+}
+
+.claude-zoom-btn {
+  height: 26px;
+  min-width: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.claude-zoom-btn.big {
+  font-size: 14px;
+}
+
+.claude-zoom-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .claude-group {
   flex: none;
   display: flex;
