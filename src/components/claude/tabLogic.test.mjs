@@ -109,3 +109,18 @@ test('pripnutie: vľavo pred skupinami, mimo skupiny, ťahanie', async () => {
   assert.deepEqual(s.tabs.map((t) => t.id), ['x', 'y', 'a', 'b']);
   assert.equal(s.tabs[3].pinned, false);
 });
+
+test('farba tabu zo skupiny a čitateľné písmo', async () => {
+  const { tabColor, readableText, TAB_COLORS } = await import('./tabLogic.js');
+  assert.equal(tabColor({ color: null }, { color: '#3B82F6' }), '#3B82F6');
+  assert.equal(tabColor({ color: '#EB002F' }, { color: '#3B82F6' }), '#EB002F');
+  assert.equal(tabColor({ color: null }, null), null);
+  assert.equal(readableText('#EAB308'), '#000000'); // žltá → čierne písmo
+  assert.equal(readableText('#ffffff'), '#000000');
+  assert.equal(readableText('#1e293b'), '#ffffff');
+  assert.equal(readableText('#3B82F6'), '#ffffff'); // modrá
+  assert.equal(readableText('#10B981'), '#ffffff'); // zelená
+  assert.equal(readableText('nie'), null);
+  // každá farba z výberu dostane čierne alebo biele písmo
+  TAB_COLORS.filter((c) => c.value).forEach((c) => assert.ok(readableText(c.value)));
+});

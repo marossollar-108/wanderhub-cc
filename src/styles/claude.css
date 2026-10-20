@@ -220,15 +220,25 @@
   box-shadow: inset 0 3px 0 var(--accent), 0 1px 4px rgba(0, 0, 0, 0.18);
 }
 
-.claude-tab.colored::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 1px;
-  height: 2px;
-  border-radius: 1px;
+/* farebný tab (vlastná farba alebo farba skupiny): celý vo farbe, písmo podľa kontrastu */
+.claude-tab.colored {
   background: var(--tab);
+  color: var(--tab-text);
+}
+
+.claude-tab.colored:hover {
+  background: var(--tab);
+  color: var(--tab-text);
+  filter: brightness(1.08);
+}
+
+.claude-tab.colored.active {
+  border-color: var(--text);
+  box-shadow: inset 0 3px 0 var(--accent), 0 0 0 1px var(--bg), 0 1px 5px rgba(0, 0, 0, 0.3);
+}
+
+.claude-tab.colored .claude-tab-close {
+  color: inherit;
 }
 
 .claude-tab.in-group {
@@ -301,15 +311,29 @@
   border: 1.5px solid var(--text-muted);
 }
 
-.claude-dot.running {
+/* zelená = pracuje, červená = čaká na teba, sivá = nič; na farebnom tabe s bielym lemom */
+.claude-dot.busy {
   border-color: #10b981;
   background: #10b981;
 }
 
-.claude-dot.ended {
-  border-color: var(--text-muted);
-  background: var(--text-muted);
-  opacity: 0.6;
+.claude-dot.waiting {
+  border-color: #ef4444;
+  background: #ef4444;
+}
+
+.claude-dot.idle {
+  border-color: #9ca3af;
+  background: #9ca3af;
+}
+
+.claude-dot.off {
+  border-color: #9ca3af;
+  background: transparent;
+}
+
+.claude-tab.colored .claude-dot {
+  box-shadow: 0 0 0 1.5px #fff;
 }
 
 .claude-tab-close,

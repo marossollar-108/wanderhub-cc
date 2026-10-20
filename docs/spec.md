@@ -277,6 +277,12 @@ Udalosti na `window` medzi App a Claude panelom:
   v lište úplne vľavo, pred skupinami, nie sú v žiadnej skupine; značka 📌, prerušovaný
   okraj, za posledným oddeľovač. Zobrazuje sa ako bežný tab (len po kliknutí). Ťahanie
   medzi pripnuté pripne, inam odopne. Logika: `withPinned`, `normalizeGroups`.
+- **Farba tabu:** vlastná farba, inak farba skupiny (`tabColor`). Farebný tab má celé pozadie
+  v tej farbe, písmo čierne na svetlej a biele na tmavej (`readableText`, YIQ > 150 = svetlá).
+- **Bodka v tabe** (`tabActivity` v `activity.js`, podľa titulku terminálu od Claude Code):
+  zelená = pracuje (spinner ◐◑◒◓), červená = pracoval a teraz čaká na odpoveď alebo
+  povolenie (✳ po práci; pri otázke na povolenie je v titulku tiež ✳), sivá = od spustenia
+  nič nerobil, prázdny krúžok = session nebeží.
 - Neaktívne taby ostávajú namontované (buffer sa nestratí); pri zobrazení `fit()`.
 - Po štarte obnov taby; ak `restoreSessions`, `pty_spawn` so `sessionId` → `--resume`.
 - Ukončená session: prekrytie „Session skončila“ + „Spustiť znova“.

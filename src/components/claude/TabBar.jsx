@@ -1,8 +1,17 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import ContextMenu from './ContextMenu.jsx';
 import InlineInput from './InlineInput.jsx';
 import { shortcutLabel } from '../../platform.js';
-import { inSplit } from './tabLogic.js';
+import { inSplit, readableText, tabColor } from './tabLogic.js';
+import { activityVersion, subscribeActivity, tabActivity } from './activity.js';
+
+// bodka v tabe: zelená = Claude pracuje, červená = čaká na teba, sivá = nič nebeží ani nečaká
+const DOT_TITLES = {
+  busy: 'Claude pracuje',
+  waiting: 'Čaká na tvoju odpoveď alebo povolenie',
+  idle: 'Nič nebeží ani nečaká',
+  off: 'Session nebeží',
+};
 
 const DRAG_THRESHOLD = 5;
 
@@ -17,6 +26,7 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
   const [menu, setMenu] = useState(null);
   const [drag, setDrag] = useState(null); // { id, over: {kind, id, side} | null }
   const dragRef = useRef(null);
+  useSyncExternalStore(subscribeActivity, activityVersion); // prekresli pri zmene stavu bodiek
   const suppressClickRef = useRef(false);
 
   const groupById = (id) => groups.find((g) => g.id === id);
@@ -210,10 +220,14 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
         const t = it.tab;
         const split = inSplit(groups, t);
         const lastPinned = t.pinned && !tabs[tabs.indexOf(t) + 1]?.pinned;
-        const status = runtime[t.id]?.status || 'idle';
-        const dotState = status === 'running' ? 'running' : status === 'ended' || status === 'error' ? 'ended' : 'idle';
+        const dotState = runtime[t.id]?.status === 'running' ? tabActivity(t.id) : 'off';
+        // celý tab vo farbe (vlastnej, inak skupiny), písmo čierne alebo biele podľa farby
+        const color = tabColor(t, it.group);
         const style = {};
-        if (t.color) style['--tab'] = t.color;
+        if (color) {
+          style['--tab'] = color;
+          style['--tab-text'] = readableText(color);
+        }
         if (it.group?.color) style['--group'] = it.group.color;
         return (
           <div
@@ -222,7 +236,7 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
             data-droppable={t.kind === 'login' ? undefined : ''}
             className={
               `claude-tab${t.id === activeId ? ' active' : ''}${it.group ? ' in-group' : ''}` +
-              `${t.color ? ' colored' : ''}${t.pinned ? ' pinned' : ''}${lastPinned ? ' last-pinned' : ''}` +
+              `${color ? ' colored' : ''}${t.pinned ? ' pinned' : ''}${lastPinned ? ' last-pinned' : ''}` +
               `${split ? ' split' : ''}${drag?.id === t.id ? ' dragging' : ''}${overClass('tab', t.id)}`
             }
             style={style}
@@ -231,7 +245,7 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
             onDoubleClick={() => setEditingTab(t.id)}
             onContextMenu={(e) => openTabMenu(e, t)}
           >
-            <span className={`claude-dot ${dotState}`} title={dotState === 'running' ? 'Beží' : dotState === 'ended' ? 'Skončila' : 'Nespustená'} />
+            <span className={`claude-dot ${dotState}`} title={DOT_TITLES[dotState]} />
             {editingTab === t.id ? (
               <InlineInput
                 value={t.label}

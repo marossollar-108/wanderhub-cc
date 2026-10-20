@@ -11,6 +11,22 @@ export const TAB_COLORS = [
   { name: 'Ružová', value: '#EC4899' },
 ];
 
+/** Farba tabu: vlastná, inak farba jeho skupiny, inak žiadna. */
+export function tabColor(tab, group) {
+  return tab.color || group?.color || null;
+}
+
+/**
+ * Písmo na farebnom pozadí: čierne na svetlej farbe, biele na tmavej. Svetlosť podľa
+ * vnímania oka (YIQ), nie WCAG – ten by dal čierne písmo aj na modrú a zelenú.
+ */
+export function readableText(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return null;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#000000' : '#ffffff';
+}
+
 export const ZOOM_MIN = -6;
 export const ZOOM_MAX = 12;
 
