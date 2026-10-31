@@ -9,11 +9,14 @@ pub struct Profile {
     pub id: String,
     pub name: String,
     pub color: String,
+    /// Režim účtu, s ktorým klon začína (DeepSeek klon). Chýba → default podľa id.
+    #[serde(default, rename = "accountMode", skip_serializing_if = "Option::is_none")]
+    pub account_mode: Option<String>,
 }
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile { id: "main".into(), name: "Hlavný".into(), color: "#EB002F".into() }
+        Profile { id: "main".into(), name: "Hlavný".into(), color: "#EB002F".into(), account_mode: None }
     }
 }
 
@@ -180,6 +183,7 @@ pub struct ProfileInfo {
     bundled: bool,
     data_dir: String,
     platform: &'static str,
+    account_mode: String,
 }
 
 #[tauri::command]
@@ -191,6 +195,7 @@ pub fn profile_get(app: tauri::State<'_, AppState>) -> Result<ProfileInfo, Strin
         bundled: app.bundled,
         data_dir: app.data_dir.to_string_lossy().into_owned(),
         platform: if cfg!(target_os = "linux") { "linux" } else { "macos" },
+        account_mode: crate::secure::current_mode(&app)?.as_str().to_string(),
     })
 }
 
@@ -260,6 +265,16 @@ mod tests {
     #[test]
     fn profil_default() {
         assert_eq!(load_profile(None).id, "main");
+    }
+
+    #[test]
+    fn profil_rezim_uctu_je_volitelny() {
+        // profile.json existujúcich klonov pole nemá
+        let p: Profile = serde_json::from_str(r##"{"id":"a","name":"A","color":"#112233"}"##).unwrap();
+        assert!(p.account_mode.is_none());
+        assert!(!serde_json::to_string(&p).unwrap().contains("accountMode"));
+        let p = Profile { account_mode: Some("deepseek".into()), ..p };
+        assert!(serde_json::to_string(&p).unwrap().contains(r#""accountMode":"deepseek""#));
     }
 
     fn args(v: &[&str]) -> Vec<String> {

@@ -8,10 +8,11 @@
   --text: #1a1a1a;
   --text-muted: #6b6b73;
   --accent: #eb002f; /* App prepíše farbou profilu */
+  --accent-text: #ffffff; /* písmo na farbe profilu, prepíše App */
   --danger: #c4001f;
   --font-ui: 'Montserrat', -apple-system, 'Helvetica Neue', sans-serif;
   --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
-  --topbar-h: 40px;
+  --topbar-h: 44px;
   color-scheme: light;
 }
 
@@ -65,22 +66,36 @@ button {
   gap: 12px;
   padding: 0 12px;
   background: var(--surface);
+  border-top: 4px solid var(--accent); /* pás vo farbe appky, okno sa spozná aj z diaľky */
   border-bottom: 1px solid var(--border);
 }
 
 .topbar-profile {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
   white-space: nowrap;
 }
 
-.profile-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+/* meno appky: rovnaké ako v Docku, vo farbe profilu */
+.profile-name {
+  padding: 3px 12px;
+  border-radius: 6px;
   background: var(--accent);
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* model, keď appka nebeží na Claude */
+.profile-engine {
+  padding: 3px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .topbar-center {

@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::account::{self, AccountMode};
 use crate::profile::expand_tilde;
 use crate::shell;
-use crate::state::{base_dir_setting, load_state_file, AppState};
+use crate::state::{base_dir_setting, deepseek_model_setting, load_state_file, AppState};
 
 const COALESCE_BYTES: usize = 32 * 1024;
 const COALESCE_WINDOW: Duration = Duration::from_millis(8);
@@ -116,6 +116,11 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
     } else {
         None
     };
+    let deepseek_key = if opts.kind != "login" && launch.mode == AccountMode::DeepSeek {
+        Some(crate::secure::read_deepseek_key(&app)?.ok_or("DeepSeek API kľúč nie je uložený. Ulož ho v Nastaveniach → Účet.")?)
+    } else {
+        None
+    };
 
     let (session_id, resumed, claude_args) = if opts.kind == "login" {
         (String::new(), false, shell::login_args())
@@ -145,6 +150,9 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
     let mut env = shell::build_env(std::env::vars(), &account::home(), launch.env_config_dir.as_deref(), api_key.as_deref());
     if opts.kind != "login" && launcher_script.is_none() {
         env.insert("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), AUTO_COMPACT_WINDOW.into());
+    }
+    if let Some(key) = &deepseek_key {
+        shell::add_deepseek_env(&mut env, key, &deepseek_model_setting(&state));
     }
     let login_shell = shell::login_shell();
     let mut cmd = CommandBuilder::new(&login_shell);

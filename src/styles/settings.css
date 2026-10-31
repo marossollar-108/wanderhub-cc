@@ -590,7 +590,7 @@ form.st-narrow {
 /* Účet */
 .st-modecards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 12px;
 }
 .st-modecard {
@@ -656,6 +656,12 @@ form.st-narrow {
 .st-msg.ok {
   color: var(--text-muted);
   font-weight: 600;
+}
+.st-msg.warn {
+  padding: 8px 10px;
+  border-left: 3px solid var(--danger);
+  border-radius: 4px;
+  background: var(--surface-2);
 }
 
 /* Modály */

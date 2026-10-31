@@ -134,7 +134,7 @@ Release môžeš stiahnuť aj ručne: GitHub → repo → **Releases → linux-l
 
 1. V hlavnej appke: **Nastavenia → Účet a predplatné 🔒**.
 2. Pri prvom otvorení si nastav **PIN** (4–8 číslic). Sekcia sa ním odomyká.
-3. Dole v **„Vytvoriť appku pre ďalšie predplatné“** zadaj meno (napr. `Firma`;
+3. Dole v **„Vytvoriť klon appky“** nechaj typ **Claude** a zadaj meno (napr. `Firma`;
    predponu „CC“ nepíš, appka ju pridá sama) a farbu.
 4. Vznikne **`/Applications/CC Firma.app`** s farebnou bodkou na ikone. Klikni „Otvoriť“.
 5. V novej appke: Nastavenia → Účet → **nastav jej vlastný PIN**. Každá appka má svoj.
@@ -152,6 +152,7 @@ Release môžeš stiahnuť aj ručne: GitHub → repo → **Releases → linux-l
 | **Hlavný účet** | `~/.claude` a existujúce prihlásenie | hlavná appka |
 | **Vlastné predplatné** | samostatný priečinok Claude Code len pre túto appku; prihlásenie je oddelené | klony |
 | **API kľúč** | Anthropic API kľúč z Keychainu, platí sa podľa spotreby | voliteľne |
+| **DeepSeek** | Claude Code na modeli DeepSeek, kľúč z Keychainu, platí sa podľa spotreby | DeepSeek klon |
 
 - Zmena režimu platí pre **nové** taby. Otvorené taby bežia ďalej po starom.
 - API kľúč sa ukladá do **Keychainu macOS**, nikdy do súborov appky. Pri prvom tabe
@@ -164,6 +165,39 @@ Klony v režime „Vlastné predplatné“ zdieľajú z `~/.claude` (cez symlink
 `plugins`, `themes` a `projects` (história konverzácií a pamäť). Oddelené ostáva
 **prihlásenie** (`.claude.json` a Keychain). Vypína sa to v Nastavenia → Všeobecné →
 „Zdieľať moje pravidlá…“.
+
+### DeepSeek klon
+
+Claude Code vie bežať aj na modeli DeepSeek. Funguje to len cez **API kľúč** a účtuje sa
+podľa spotreby u DeepSeeku, predplatné Claude sa nepoužíva.
+
+1. Kľúč si vytvor na [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys).
+2. V hlavnej appke: **Nastavenia → Účet a predplatné 🔒 → Vytvoriť klon appky**, typ **DeepSeek**.
+   Meno a farba sa predvyplnia, kľúč vlož do poľa a vytvor appku. Keď kľúč ešte nemáš,
+   nechaj pole prázdne a doplníš ho v klone (Nastavenia → Účet, tam treba nastaviť PIN).
+3. Otvor **CC DeepSeek**. Na Macu sa systém pri prvom použití kľúča opýta na prístup ku
+   Keychainu, daj „Vždy povoliť“ (otázka sa môže vrátiť po aktualizácii).
+4. Prvý tab prejde úvodnými obrazovkami Claude Code (štýl, bezpečnostné upozornenie,
+   dôvera priečinku, prípadne súhlas s režimom bez povolení). Prihlásenie netreba.
+
+- **Model** prepneš v klone: Nastavenia → Účet → Model DeepSeek. Default je **Flash** (lacnejší,
+  odporúča ho návod DeepSeeku), **V4 Pro** je silnejší a drahší a nespracuje obrázky.
+  Subagenti idú vždy na Flash.
+- Režim **DeepSeek** sa dá zapnúť aj v existujúcej appke, je to štvrtá karta v „Režim účtu“.
+  Bez uloženého kľúča sa v ňom žiadny tab nespustí, takže omylový klik nič neodošle.
+- Klon zdieľa pravidlá, skilly a agentov z `~/.claude`, **nie však `projects`**: pamäť
+  projektov a prepisy konverzácií na DeepSeek neodchádzajú. Sessiony ostávajú v
+  `claude-deepseek/` a spúšťače v tomto režime vždy začínajú novú konverzáciu.
+- `settings.json` dostane klon ako kópiu bez `env`, `apiKeyHelper` a `model`, obnoví sa pri
+  každom novom tabe. Zmena cez `/model` preto platí len do konca session a do `~/.claude`
+  sa nezapíše; trvalý výber modelu je v Nastaveniach.
+- ⚠️ **Všetko, čo session prečíta alebo spustí, odchádza na servery DeepSeeku v Číne**
+  (kód, `.env`, výstupy príkazov, aj tvoje `CLAUDE.md` a pravidlá, ktoré sú súčasťou každej
+  session) a ich
+  [zásady](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) nevylučujú
+  tréning na týchto dátach. Nepúšťaj ho na repá s osobnými údajmi ani s tajomstvami.
+  Pravidlá vypneš v klone cez Nastavenia → Všeobecné → „Zdieľať moje pravidlá…“ ešte pred
+  prvým tabom, neskôr už vzniknuté odkazy ostávajú.
 
 ---
 
@@ -274,11 +308,13 @@ Klony sú len spúšťače nainštalovanej appky, takže sa aktualizujú s ňou.
   state.json      taby, skupiny, témy, šablóny, nastavenia
   .secure.json    hash PINu a režim účtu (práva 0600)
   claude/         samostatný priečinok Claude Code (režim Vlastné predplatné / API)
+  claude-deepseek/  samostatný priečinok Claude Code (režim DeepSeek)
   paste/          obrázky zo schránky (záložná cesta)
 ```
 
 - Hlavná appka má profil `main`. ID klonu je v `CC <meno>.app/Contents/Resources/profile.json`.
-- API kľúč: Keychain, položka `wanderhub-cc` / `<id-profilu>-api-key`.
+- API kľúč: Keychain, položka `wanderhub-cc` / `<id-profilu>-api-key`, DeepSeek
+  `<id-profilu>-deepseek-key`.
 - **Linux:** to isté v `~/.local/share/com.wanderhub.cc/profiles/<id-profilu>/` (tam je aj
   `profile.json` a `icon.png` klonu). Spúšťače klonov sú v
   `~/.local/share/applications/wanderhub-cc-*.desktop`, API kľúč v GNOME Keyring.

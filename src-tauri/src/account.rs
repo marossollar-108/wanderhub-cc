@@ -12,6 +12,7 @@ pub enum AccountMode {
     Main,
     Subscription,
     ApiKey,
+    DeepSeek,
 }
 
 impl AccountMode {
@@ -20,6 +21,7 @@ impl AccountMode {
             "main" => Some(Self::Main),
             "subscription" => Some(Self::Subscription),
             "apiKey" => Some(Self::ApiKey),
+            "deepseek" => Some(Self::DeepSeek),
             _ => None,
         }
     }
@@ -28,6 +30,7 @@ impl AccountMode {
             Self::Main => "main",
             Self::Subscription => "subscription",
             Self::ApiKey => "apiKey",
+            Self::DeepSeek => "deepseek",
         }
     }
     /// Default: profil `main` → `main`, klony → `subscription`.
@@ -48,12 +51,19 @@ pub const NEVER_SHARED: [&str; 8] = [
     "history.jsonl", "statsig", "cache",
 ];
 
-/// Plán symlinkov `(zdroj, cieľ)`: zdroj existuje, cieľ ešte nie, zakázané preskočené.
+/// Čo DeepSeek nedostane symlinkom: `projects` sú prepisy sessionov a pamäť projektov, tá by
+/// inak odišla na jeho servery v každej session. `settings.json` dostane ako kópiu.
+pub const NOT_FOR_DEEPSEEK: [&str; 2] = ["projects", "settings.json"];
+
+/// Kľúče z `~/.claude/settings.json`, ktoré by prebili adresu, kľúč alebo model DeepSeeku.
+const NOT_IN_DEEPSEEK_SETTINGS: [&str; 3] = ["env", "apiKeyHelper", "model"];
+
+/// Plán symlinkov `(zdroj, cieľ)`: zdroj existuje, cieľ ešte nie, zakázané a `skip` preskočené.
 /// Čistá funkcia nad súborovým systémom, nič nemení.
-pub fn plan_symlinks(src_home_claude: &Path, dest: &Path) -> Vec<(PathBuf, PathBuf)> {
+pub fn plan_symlinks(src_home_claude: &Path, dest: &Path, skip: &[&str]) -> Vec<(PathBuf, PathBuf)> {
     SHARED
         .iter()
-        .filter(|n| !NEVER_SHARED.contains(n))
+        .filter(|n| !NEVER_SHARED.contains(n) && !skip.contains(n))
         .filter_map(|n| {
             let from = src_home_claude.join(n);
             let to = dest.join(n);
@@ -65,17 +75,34 @@ pub fn plan_symlinks(src_home_claude: &Path, dest: &Path) -> Vec<(PathBuf, PathB
 }
 
 /// Vytvorí `dest` a podľa plánu symlinky. Existujúce ciele nechá nedotknuté.
-pub fn ensure_config_dir(dest: &Path, home_claude: &Path, share: bool) -> Result<(), String> {
+pub fn ensure_config_dir(dest: &Path, home_claude: &Path, share: bool, skip: &[&str]) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| format!("Nepodarilo sa vytvoriť priečinok účtu: {e}"))?;
     if !share {
         return Ok(());
     }
-    for (from, to) in plan_symlinks(home_claude, dest) {
+    for (from, to) in plan_symlinks(home_claude, dest, skip) {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&from, &to)
             .map_err(|e| format!("Nepodarilo sa vytvoriť odkaz {}: {e}", to.display()))?;
     }
     Ok(())
+}
+
+/// Nastavenia pre DeepSeek sú kópia, nie symlink: `/model` zapisuje do `settings.json` a cez
+/// symlink by všetkým bežným session nastavil model, ktorý Anthropic nepozná (overené na
+/// Claude Code 2.1.316). Kópia sa obnoví pri každom spustení, takže sleduje `~/.claude`.
+pub fn write_deepseek_settings(home_claude: &Path, dest: &Path) -> Result<(), String> {
+    let Ok(raw) = std::fs::read_to_string(home_claude.join("settings.json")) else { return Ok(()) };
+    let Ok(serde_json::Value::Object(mut settings)) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(());
+    };
+    for key in NOT_IN_DEEPSEEK_SETTINGS {
+        settings.remove(key);
+    }
+    let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    let target = dest.join("settings.json");
+    let _ = std::fs::remove_file(&target); // prípadný symlink nesmie zapísať do ~/.claude
+    std::fs::write(&target, json).map_err(|e| format!("Nepodarilo sa zapísať nastavenia DeepSeeku: {e}"))
 }
 
 /// Nájde `<config>/projects/*/<id>.jsonl`. Id s lomkami či bodkami sa odmietne.
@@ -88,10 +115,13 @@ pub fn session_file_exists(config_dir: &Path, session_id: &str) -> bool {
     rd.filter_map(|e| e.ok()).any(|e| e.path().join(&file).is_file())
 }
 
-/// Vráti `(sessionId, resumed)`: existujúca session → resume, inak nový UUID.
+/// Vráti `(sessionId, resumed)`: existujúca session → resume, inak nová. Platné UUID tabu sa
+/// zachová: režim s vlastným `projects` má pod ním svoj prepis, takže tab sa po návrate do
+/// pôvodného režimu vráti k svojej konverzácii. Claude id odmietne, len keď prepis už existuje.
 pub fn pick_session(config_dir: &Path, requested: Option<&str>) -> (String, bool) {
     match requested {
         Some(id) if session_file_exists(config_dir, id) => (id.to_string(), true),
+        Some(id) if uuid::Uuid::parse_str(id).is_ok() => (id.to_string(), false),
         _ => (uuid::Uuid::new_v4().to_string(), false),
     }
 }
@@ -109,16 +139,22 @@ pub fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Pripraví účet na spustenie (vytvorí priečinok a symlinky pre subscription/apiKey).
+/// Pripraví účet na spustenie (vytvorí priečinok a symlinky pre subscription/apiKey/deepseek).
+/// DeepSeek má vlastný priečinok: aj prepnutý klon, ktorý už má `claude/projects`, začne bez pamäte.
 pub fn prepare_launch(app: &AppState) -> Result<Launch, String> {
     let mode = secure::current_mode(app)?;
     let home_claude = home().join(".claude");
     if mode == AccountMode::Main {
         return Ok(Launch { mode, session_config_dir: home_claude, env_config_dir: None });
     }
-    let dir = app.data_dir.join("claude");
+    let deepseek = mode == AccountMode::DeepSeek;
+    let dir = app.data_dir.join(if deepseek { "claude-deepseek" } else { "claude" });
+    let skip: &[&str] = if deepseek { &NOT_FOR_DEEPSEEK } else { &[] };
     let share = share_setup_setting(&load_state_file(&app.state_path()));
-    ensure_config_dir(&dir, &home_claude, share)?;
+    ensure_config_dir(&dir, &home_claude, share, skip)?;
+    if deepseek && share {
+        write_deepseek_settings(&home_claude, &dir)?;
+    }
     Ok(Launch { mode, session_config_dir: dir.clone(), env_config_dir: Some(dir) })
 }
 
@@ -193,18 +229,18 @@ mod tests {
         // cieľ už existuje → neprepísať
         std::fs::write(dst.join("CLAUDE.md"), "moje").unwrap();
 
-        let plan = plan_symlinks(&src, &dst);
+        let plan = plan_symlinks(&src, &dst, &[]);
         let names: Vec<_> = plan.iter().map(|(_, to)| to.file_name().unwrap().to_str().unwrap().to_string()).collect();
         assert_eq!(names, vec!["rules", "projects"]);
 
-        ensure_config_dir(&dst, &src, true).unwrap();
+        ensure_config_dir(&dst, &src, true, &[]).unwrap();
         assert_eq!(std::fs::read_to_string(dst.join("CLAUDE.md")).unwrap(), "moje");
         assert!(std::fs::symlink_metadata(dst.join("rules")).unwrap().file_type().is_symlink());
         for n in NEVER_SHARED {
             assert!(std::fs::symlink_metadata(dst.join(n)).is_err(), "{n} sa nesmie zdieľať");
         }
         // druhé volanie nič nemení a nezlyhá
-        ensure_config_dir(&dst, &src, true).unwrap();
+        ensure_config_dir(&dst, &src, true, &[]).unwrap();
         std::fs::remove_dir_all(&t).unwrap();
     }
 
@@ -213,8 +249,41 @@ mod tests {
         let t = tmp();
         let (src, dst) = (t.join("s"), t.join("d"));
         std::fs::create_dir_all(src.join("rules")).unwrap();
-        ensure_config_dir(&dst, &src, false).unwrap();
+        ensure_config_dir(&dst, &src, false, &[]).unwrap();
         assert!(dst.is_dir() && std::fs::read_dir(&dst).unwrap().next().is_none());
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn deepseek_nedostane_pamat_ani_prepisy() {
+        let t = tmp();
+        let (src, dst) = (t.join("s"), t.join("d"));
+        std::fs::create_dir_all(src.join("rules")).unwrap();
+        std::fs::create_dir_all(src.join("projects")).unwrap();
+        ensure_config_dir(&dst, &src, true, &NOT_FOR_DEEPSEEK).unwrap();
+        assert!(std::fs::symlink_metadata(dst.join("rules")).unwrap().file_type().is_symlink());
+        assert!(std::fs::symlink_metadata(dst.join("projects")).is_err());
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deepseek_nastavenia_su_kopia_bez_smerovania() {
+        let t = tmp();
+        let (src, dst) = (t.join("s"), t.join("d"));
+        std::fs::create_dir_all(&src).unwrap();
+        let global = r#"{"theme":"dark","env":{"ANTHROPIC_BASE_URL":"x"},"apiKeyHelper":"y","model":"opus"}"#;
+        std::fs::write(src.join("settings.json"), global).unwrap();
+        ensure_config_dir(&dst, &src, true, &NOT_FOR_DEEPSEEK).unwrap();
+        assert!(std::fs::symlink_metadata(dst.join("settings.json")).is_err());
+        // prípadný symlink sa nahradí, nesmie zapísať do globálneho súboru
+        std::os::unix::fs::symlink(src.join("settings.json"), dst.join("settings.json")).unwrap();
+        write_deepseek_settings(&src, &dst).unwrap();
+        assert!(!std::fs::symlink_metadata(dst.join("settings.json")).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(src.join("settings.json")).unwrap(), global);
+        let copy: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dst.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(copy, serde_json::json!({"theme": "dark"}));
         std::fs::remove_dir_all(&t).unwrap();
     }
 
@@ -232,6 +301,9 @@ mod tests {
         assert_eq!(pick_session(&t, Some(id)), (id.to_string(), true));
         let (nid, res) = pick_session(&t, Some("nie-je"));
         assert!(!res && uuid::Uuid::parse_str(&nid).is_ok());
+        // platné UUID bez prepisu (iný režim účtu, tab bez konverzácie) sa zachová
+        let other = "99999999-2222-4333-8444-555555555555";
+        assert_eq!(pick_session(&t, Some(other)), (other.to_string(), false));
         let (nid, res) = pick_session(&t, None);
         assert!(!res && uuid::Uuid::parse_str(&nid).is_ok());
         std::fs::remove_dir_all(&t).unwrap();
@@ -240,6 +312,8 @@ mod tests {
     #[test]
     fn rezimy() {
         assert_eq!(AccountMode::parse("apiKey"), Some(AccountMode::ApiKey));
+        assert_eq!(AccountMode::parse("deepseek"), Some(AccountMode::DeepSeek));
+        assert_eq!(AccountMode::DeepSeek.as_str(), "deepseek");
         assert_eq!(AccountMode::parse("x"), None);
         assert_eq!(AccountMode::default_for("main"), AccountMode::Main);
         assert_eq!(AccountMode::default_for("firma-ab12"), AccountMode::Subscription);

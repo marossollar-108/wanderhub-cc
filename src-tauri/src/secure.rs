@@ -12,6 +12,30 @@ const LOCK_SECS: u64 = 60;
 const UNLOCK_MINUTES: u64 = 15;
 const KEYCHAIN_SERVICE: &str = "wanderhub-cc";
 
+/// Komu kľúč patrí. Každý poskytovateľ má v Keychaine vlastnú položku.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyProvider {
+    Anthropic,
+    DeepSeek,
+}
+
+impl KeyProvider {
+    fn parse(s: Option<&str>) -> Result<Self, String> {
+        match s {
+            None | Some("anthropic") => Ok(Self::Anthropic),
+            Some("deepseek") => Ok(Self::DeepSeek),
+            Some(_) => Err("Neznámy poskytovateľ API kľúča.".into()),
+        }
+    }
+    /// Účet v Keychaine. Anthropic ostáva `<id>-api-key`, aby uložené kľúče platili ďalej.
+    fn account(self, profile_id: &str) -> String {
+        match self {
+            Self::Anthropic => format!("{profile_id}-api-key"),
+            Self::DeepSeek => format!("{profile_id}-deepseek-key"),
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SecureFile {
@@ -85,28 +109,49 @@ fn unlock(app: &AppState) {
     *app.unlocked_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(UNLOCK_MINUTES * 60));
 }
 
-/// Aktuálny režim účtu (uložený, inak default podľa profilu).
-pub fn current_mode(app: &AppState) -> Result<AccountMode, String> {
-    let _g = app.secure_lock.lock().unwrap();
-    Ok(load(app)
+/// Režim bez uloženej voľby: čo určil klon pri vzniku, inak default podľa id.
+fn default_mode(app: &AppState) -> AccountMode {
+    app.profile
         .account_mode
         .as_deref()
         .and_then(AccountMode::parse)
-        .unwrap_or_else(|| AccountMode::default_for(&app.profile.id)))
+        .unwrap_or_else(|| AccountMode::default_for(&app.profile.id))
 }
 
-fn entry(app: &AppState) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYCHAIN_SERVICE, &format!("{}-api-key", app.profile.id))
+/// Aktuálny režim účtu (uložený, inak default podľa profilu).
+pub fn current_mode(app: &AppState) -> Result<AccountMode, String> {
+    let _g = app.secure_lock.lock().unwrap();
+    Ok(load(app).account_mode.as_deref().and_then(AccountMode::parse).unwrap_or_else(|| default_mode(app)))
+}
+
+fn entry(profile_id: &str, provider: KeyProvider) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, &provider.account(profile_id))
         .map_err(|_| "Keychain nie je dostupný.".to_string())
 }
 
 /// Kľúč z Keychainu; `None`, keď nie je uložený. Chyby nikdy neobsahujú kľúč.
-pub fn read_api_key(app: &AppState) -> Result<Option<String>, String> {
-    match entry(app)?.get_password() {
+fn read_key(app: &AppState, provider: KeyProvider) -> Result<Option<String>, String> {
+    match entry(&app.profile.id, provider)?.get_password() {
         Ok(k) if !k.is_empty() => Ok(Some(k)),
         Ok(_) | Err(keyring::Error::NoEntry) => Ok(None),
         Err(_) => Err("Čítanie z Keychainu zlyhalo.".into()),
     }
+}
+
+pub fn read_api_key(app: &AppState) -> Result<Option<String>, String> {
+    read_key(app, KeyProvider::Anthropic)
+}
+
+pub fn read_deepseek_key(app: &AppState) -> Result<Option<String>, String> {
+    read_key(app, KeyProvider::DeepSeek)
+}
+
+/// Uloží DeepSeek kľúč pre iný profil (hlavná appka zakladá klon).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn store_deepseek_key(profile_id: &str, key: &str) -> Result<(), String> {
+    entry(profile_id, KeyProvider::DeepSeek)?
+        .set_password(key)
+        .map_err(|_| "Uloženie do Keychainu zlyhalo.".to_string())
 }
 
 #[derive(Serialize)]
@@ -116,6 +161,7 @@ pub struct SecureStatus {
     unlocked: bool,
     account_mode: String,
     api_key_set: bool,
+    deepseek_key_set: bool,
     locked_seconds: u64,
 }
 
@@ -129,13 +175,13 @@ pub async fn secure_status(handle: tauri::AppHandle) -> Result<SecureStatus, Str
             let _g = app.secure_lock.lock().unwrap();
             load(&app)
         };
-        let mode = f.account_mode.as_deref().and_then(AccountMode::parse)
-            .unwrap_or_else(|| AccountMode::default_for(&app.profile.id));
+        let mode = f.account_mode.as_deref().and_then(AccountMode::parse).unwrap_or_else(|| default_mode(&app));
         Ok(SecureStatus {
             pin_set: f.pin_hash.is_some(),
             unlocked: is_unlocked(&app),
             account_mode: mode.as_str().into(),
             api_key_set: read_api_key(&app).map(|k| k.is_some()).unwrap_or(false),
+            deepseek_key_set: read_deepseek_key(&app).map(|k| k.is_some()).unwrap_or(false),
             locked_seconds: locked_seconds(&f, now_secs()),
         })
     })
@@ -208,12 +254,12 @@ pub fn account_set_mode(app: tauri::State<'_, AppState>, mode: String) -> Result
 }
 
 #[tauri::command]
-pub async fn api_key_set(handle: tauri::AppHandle, key: Option<String>) -> Result<(), String> {
+pub async fn api_key_set(handle: tauri::AppHandle, key: Option<String>, provider: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
         let app = handle.state::<AppState>();
         require_unlocked(&app)?;
-        let e = entry(&app)?;
+        let e = entry(&app.profile.id, KeyProvider::parse(provider.as_deref())?)?;
         match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
             Some(k) => e.set_password(&k).map_err(|_| "Uloženie do Keychainu zlyhalo.".to_string()),
             None => match e.delete_credential() {
@@ -263,6 +309,15 @@ mod tests {
         assert_eq!(locked_seconds(&f, 1030), 30);
         assert_eq!(locked_seconds(&f, 1060), 0);
         assert_eq!(f.failed_attempts, 0);
+    }
+
+    #[test]
+    fn kluc_kazdeho_poskytovatela_ma_vlastny_ucet() {
+        assert_eq!(KeyProvider::parse(None).unwrap(), KeyProvider::Anthropic);
+        assert_eq!(KeyProvider::parse(Some("deepseek")).unwrap(), KeyProvider::DeepSeek);
+        assert!(KeyProvider::parse(Some("iny")).is_err());
+        assert_eq!(KeyProvider::Anthropic.account("firma-1a2b"), "firma-1a2b-api-key");
+        assert_eq!(KeyProvider::DeepSeek.account("firma-1a2b"), "firma-1a2b-deepseek-key");
     }
 
     #[test]

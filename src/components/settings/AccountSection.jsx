@@ -7,6 +7,7 @@ import AccountLoginBox from './AccountLoginBox.jsx';
 import ApiKeyBox from './ApiKeyBox.jsx';
 import ChangePinForm from './ChangePinForm.jsx';
 import CloneProfileBox from './CloneProfileBox.jsx';
+import DeepSeekModelBox from './DeepSeekModelBox.jsx';
 
 /** Chránená sekcia. Stav účtu sa číta až tu; pri odchode (unmount) sa PIN zamkne. */
 export default function AccountSection({ onOpenLoginTab }) {
@@ -55,8 +56,17 @@ export default function AccountSection({ onOpenLoginTab }) {
     body = (
       <>
         <AccountModeCards mode={status.accountMode} onChanged={refresh} />
-        <AccountLoginBox mode={status.accountMode} onOpenLoginTab={onOpenLoginTab} onLockedOut={onLockedOut} />
-        <ApiKeyBox apiKeyIsSet={status.apiKeySet} onChanged={refresh} onLockedOut={onLockedOut} />
+        {status.accountMode === 'deepseek' ? (
+          <>
+            <ApiKeyBox provider="deepseek" apiKeyIsSet={status.deepseekKeySet} onChanged={refresh} onLockedOut={onLockedOut} />
+            <DeepSeekModelBox />
+          </>
+        ) : (
+          <>
+            <AccountLoginBox mode={status.accountMode} onOpenLoginTab={onOpenLoginTab} onLockedOut={onLockedOut} />
+            <ApiKeyBox apiKeyIsSet={status.apiKeySet} onChanged={refresh} onLockedOut={onLockedOut} />
+          </>
+        )}
         <ChangePinForm />
         <CloneProfileBox onLockedOut={onLockedOut} />
         <div className="st-toolbar">

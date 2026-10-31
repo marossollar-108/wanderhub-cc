@@ -78,6 +78,20 @@ pub fn base_dir_setting(state: &Value) -> String {
         .to_string()
 }
 
+/// Model DeepSeeku, keď v nastaveniach nie je iný (podľa návodu DeepSeeku pre Claude Code).
+pub const DEFAULT_DEEPSEEK_MODEL: &str = "deepseek-flash";
+
+/// `settings.deepseekModel` zo stavu (default `deepseek-flash`).
+pub fn deepseek_model_setting(state: &Value) -> String {
+    state
+        .pointer("/settings/deepseekModel")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_DEEPSEEK_MODEL)
+        .to_string()
+}
+
 /// `settings.shareClaudeSetup` (default true).
 pub fn share_setup_setting(state: &Value) -> bool {
     state

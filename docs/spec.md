@@ -3,7 +3,7 @@
 Osekaná sestra WanderHUB (`~/Documents/GitHub/wander-hub`): **len Claude Code sessiony
 + nastavenia**. Žiadny bežný terminál, Consult, prehliadač, sync, logy.
 
-Jedna nainštalovaná `.app` = jeden **profil** = jedno predplatné (alebo API kľúč).
+Jedna nainštalovaná `.app` = jeden **profil** = jedno predplatné (alebo API kľúč, alebo DeepSeek).
 Na jednom Macu beží naraz viac appiek (`WanderHUB CC.app`, `CC Firma.app`, …), každá
 s vlastným prihlásením, menom a farbou v Docku.
 
@@ -32,7 +32,8 @@ spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
 ## Profil
 
 - Runtime: `profile.json` v `resource_dir()` (= `Contents/Resources/` v .app).
-  Chýba → `{ "id": "main", "name": "Hlavný", "color": "#EB002F" }`.
+  Chýba → `{ "id": "main", "name": "Hlavný", "color": "#EB002F" }`. Voliteľné pole
+  `accountMode` určí režim účtu, s ktorým klon začína (DeepSeek klon).
 - Dátový priečinok profilu: `<app_data_dir>/profiles/<id>/`
   (= `~/Library/Application Support/com.wanderhub.cc/profiles/<id>/`; identifier
   v `tauri.conf.json` je pre všetky kópie rovnaký `com.wanderhub.cc`, takže priečinok
@@ -40,10 +41,19 @@ spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
   - `state.json` — všetko netajné (taby, skupiny, šablóny, témy, nastavenia)
   - `.secure.json` (práva 0600) — `{ pinHash, accountMode, failedAttempts, lockedUntil }`
   - `claude/` — `CLAUDE_CONFIG_DIR` pre režimy `subscription` a `apiKey`
+  - `claude-deepseek/` — `CLAUDE_CONFIG_DIR` pre režim `deepseek`
   - `paste/` — obrázky z clipboardu (záložná cesta, viď Terminál)
-- Titulok okna: `CC – <name>`. Farba profilu = CSS premenná `--accent`.
+- Meno appky = `CC <name>`, rovnaké ako v Docku a v ponuke aplikácií. Je v titulku okna
+  (nastaví ho Rust hneď pri štarte) a v hornej lište ako štítok vo farbe profilu; v režime
+  `deepseek` za ním ide model (titulok `CC <name> · <model>`, v lište druhý štítok).
+  Farba profilu = CSS premenná `--accent`, písmo na nej `--accent-text` (`readableText`).
+  Horná hrana okna je 4 px pás vo farbe profilu.
 
-### Klonovanie profilu (`profile_clone`) — „Vytvoriť appku pre ďalšie predplatné“
+### Klonovanie profilu (`profile_clone`) — „Vytvoriť klon appky“
+
+Typ klonu: `claude` (ďalšie predplatné, default) alebo `deepseek`. DeepSeek klon má v
+`profile.json` `"accountMode": "deepseek"` a kľúč z formulára (voliteľný) sa uloží do
+Keychainu pod id nového profilu ako posledný krok; keď zlyhá, klon sa zmaže.
 
 1. Zisti cestu k vlastnej `.app` (z `current_exe()`: `…/X.app/Contents/MacOS/bin` →
    o 3 úrovne vyššie). Ak appka nebeží z `.app` → chyba
@@ -51,7 +61,7 @@ spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
 2. `id` = slug(name) + `-` + 4 hex znaky. Cieľ `/Applications/CC <name>.app`.
    Ak existuje → chyba, neprepisuj.
 3. `ditto <zdroj> <cieľ>`.
-4. Zapíš `<cieľ>/Contents/Resources/profile.json` `{id, name, color}`.
+4. Zapíš `<cieľ>/Contents/Resources/profile.json` `{id, name, color, accountMode?}`.
 5. `plutil -replace CFBundleIdentifier -string com.wanderhub.cc.<id>`,
    `CFBundleName` a `CFBundleDisplayName` = `CC <name>` v `<cieľ>/Contents/Info.plist`.
 6. Ikona: základná ikona (`src-tauri/icons/base-1024.png`, 1024 px, vložená cez
@@ -70,21 +80,35 @@ spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
 | `main` | nenastavený (claude použije `~/.claude` a existujúce prihlásenie) | nie | profil `main` |
 | `subscription` | `<data>/claude` | nie | klony |
 | `apiKey` | `<data>/claude` | `ANTHROPIC_API_KEY` z Keychainu | — |
+| `deepseek` | `<data>/claude-deepseek` | `ANTHROPIC_AUTH_TOKEN` z Keychainu | DeepSeek klon |
 
-- Pri prvom spustení session v režime `subscription`/`apiKey` vytvor `<data>/claude/`
+- Pri prvom spustení session v režime `subscription`/`apiKey`/`deepseek` vytvor `<data>/claude/`
+  (`deepseek`: `<data>/claude-deepseek/`)
   a ak je `settings.shareClaudeSetup` (default `true`), **symlinky** z `~/.claude`
   na: `CLAUDE.md`, `rules`, `skills`, `agents`, `commands`, `hooks`, `settings.json`,
   `statusline-usage.js`, `themes`, `plugins`, `projects`. Symlink len ak zdroj
   existuje a cieľ ešte neexistuje (nič neprepisuj). **Nikdy** nesymlinkuj
   `.claude.json`, `.credentials.json`, `sessions`, `session-env`, `todos`,
-  `history.jsonl`, `statsig`, `cache` — to je to, čo účty oddeľuje.
-- API kľúč: Keychain, service `wanderhub-cc`, account `<profileId>-api-key`.
-  Nikdy do `state.json` ani do logu.
+  `history.jsonl`, `statsig`, `cache` — to je to, čo účty oddeľuje. Režim `deepseek`
+  nedostane ani `projects` (prepisy sessionov a pamäť projektov by odišli na jeho servery);
+  preto má vlastný priečinok, aj keď klon už mal `claude/projects`. `settings.json` dostane
+  namiesto symlinku kópiu obnovovanú pri každom spustení, bez `env`, `apiKeyHelper` a `model`:
+  tie by prebili smerovanie a `/model` by cez symlink zapísal model DeepSeeku do
+  `~/.claude/settings.json` všetkým bežným session.
+- API kľúč: Keychain, service `wanderhub-cc`, account `<profileId>-api-key`, DeepSeek
+  `<profileId>-deepseek-key`. Nikdy do `state.json` ani do logu.
 - Prihlásenie: nový tab druhu `login`, ktorý spustí `claude auth login` v rovnakom env.
   Po konci s kódom 0 tab ukáže „Prihlásenie hotové“ s účtom z `account_status`
   (email a plán) a ponúkne „Nová Claude session“ (zavrie login tab) alebo „Prihlásiť iný účet“.
 - Stav: `claude auth status` (rovnaké env), výstup ako text. Odhlásenie: `claude auth logout`.
 - Zmena režimu platí pre **nové** taby (UI to povie).
+- Režim `deepseek`: prihlásenie netreba (overené na Claude Code 2.1.316, prvé spustenie
+  ukáže len výber štýlu, bezpečnostné upozornenie, dôveru priečinku a súhlas s režimom
+  bez povolení), preto Nastavenia
+  namiesto prihlásenia a Anthropic kľúča ukazujú DeepSeek kľúč a výber modelu
+  (`settings.deepseekModel`). Hlavný model dostane príponu `[1m]` (okno 1M tokenov), do API
+  ide bez nej. Haiku sloty a subagenti idú vždy na `deepseek-flash`, ako v návode DeepSeeku:
+  https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code
 
 ---
 
@@ -98,26 +122,46 @@ SCRIPT (argumenty idú pozične, žiadne skladanie reťazcov z dát):
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
 [ -n "$WHCC_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$WHCC_CONFIG_DIR"
 [ -n "$WHCC_API_KEY" ] && export ANTHROPIC_API_KEY="$WHCC_API_KEY"
-unset WHCC_CONFIG_DIR WHCC_API_KEY
+if [ -n "$WHCC_DEEPSEEK_KEY" ]; then
+  export ANTHROPIC_AUTH_TOKEN="$WHCC_DEEPSEEK_KEY" ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic
+  export ANTHROPIC_MODEL="$WHCC_DEEPSEEK_MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$WHCC_DEEPSEEK_MODEL"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="$WHCC_DEEPSEEK_MODEL"
+  export ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash
+  export CLAUDE_CODE_EFFORT_LEVEL=max CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432 CC_NEW=1
+else
+  case "$ANTHROPIC_BASE_URL" in
+    *api.deepseek.com*)
+      unset ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
+      unset ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CC_NEW
+      ;;
+  esac
+fi
+unset WHCC_CONFIG_DIR WHCC_API_KEY WHCC_DEEPSEEK_KEY WHCC_DEEPSEEK_MODEL
 exec claude "$@"
 ```
 (`unset` až PO načítaní login profilu — keby `.zprofile` exportoval kľúč, nesmie
-prebiť predplatné.)
+prebiť predplatné. `CC_NEW=1` vypne pokračovanie v spúšťačoch: `cc-continue.sh` hľadá
+konverzácie v `~/.claude/projects`, ktoré DeepSeek nevidí, a `--continue` by zlyhal. Vetva
+`else` čistí smerovanie zdedené z DeepSeek tabu, aby bežná session neodišla na jeho servery;
+vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.)
 
 - Env procesu: zdedené, **bez** `ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
-  CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR`; plus `WHCC_CONFIG_DIR` / `WHCC_API_KEY`
-  podľa režimu, `TERM=xterm-256color`, `COLORTERM=truecolor`, `PATH` doplnený
+  CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR`; plus `WHCC_CONFIG_DIR` / `WHCC_API_KEY` /
+  `WHCC_DEEPSEEK_KEY` a `WHCC_DEEPSEEK_MODEL` podľa režimu, `TERM=xterm-256color`, `COLORTERM=truecolor`, `PATH` doplnený
   o `~/.local/bin:/opt/homebrew/bin:/usr/local/bin`, `LANG=en_US.UTF-8` ak chýba
   (appka spustená z Findera LANG nemá). `CLAUDECODE` a iné `CLAUDE_*` premenné
   **nemaž** ani nepridávaj (ochrana Claude Code proti vnoreniu ostáva).
 - Druh `claude`: args `--dangerously-skip-permissions` + session:
   ak tab má `sessionId` a v `<configDir>/projects/*/<sessionId>.jsonl` existuje súbor
-  (`configDir` = `<data>/claude` alebo `~/.claude`) → `--resume <sessionId>`;
-  inak nový UUID v4 a `--session-id <uuid>`. Vráť použitý `sessionId` a `resumed`.
+  (`configDir` = `<data>/claude`, `<data>/claude-deepseek` alebo `~/.claude`) →
+  `--resume <sessionId>`; inak `--session-id <uuid>`: platné UUID tabu sa zachová (režim
+  s vlastným `projects` má pod ním svoj prepis, takže tab sa po návrate do pôvodného režimu
+  vráti k svojej konverzácii), chýbajúce alebo neplatné → nový UUID v4. Vráť použitý
+  `sessionId` a `resumed`.
 - Druh `claude` + `appearance` (`"light"`/`"dark"`, svetlosť témy terminálu tabu):
   Rust zladí tému Claude Code s oknom (`src-tauri/src/cctheme.rs`). Používateľova téma =
   `theme` z `<configDir>/settings.json`, inak z `.claude.json` (režim `main`:
-  `~/.claude.json`, inak `<data>/claude/.claude.json`), inak `dark`.
+  `~/.claude.json`, inak `<configDir>/.claude.json`), inak `dark`.
   - vstavaná (`dark`, `light`, `dark-daltonized`, `light-daltonized`, `dark-ansi`,
     `light-ansi`): svetlosť = začína na `light`. Sedí s oknom → nič; nesedí → vymeň
     predponu `light`↔`dark` a zachovaj variant (`light-daltonized` → `dark-daltonized`).
@@ -129,7 +173,8 @@ prebiť predplatné.)
   - Výsledok ≠ nič → na koniec args `--settings` a `{"theme":"<téma>"}` (JSON cez serde).
   - Autocompact: `autoCompactEnabled: true` v tom istom `--settings` JSON (spolu s témou)
     a env `CLAUDE_CODE_AUTO_COMPACT_WINDOW=350000` (konštanta `AUTO_COMPACT_WINDOW` v
-    `pty.rs`); samotné okno autocompact nezapne. Spúšťače a `login` nie.
+    `pty.rs`); samotné okno autocompact nezapne. Spúšťače a `login` nie. V režime
+    `deepseek` platí 786432 z prológu (návod DeepSeeku), aj pre spúšťače, kým si ho neprepíšu.
   Dôvod: vlastná svetlá téma (napr. `custom:lamaon`, text `#14100C`) je na tmavom okne
   nečitateľná. Spúšťače (`launcher`) si tému riešia samy, `login` nič.
 - Druh `login`: args `auth login`, žiadna session.
@@ -148,7 +193,7 @@ Parametre v JS sú camelCase (Tauri default).
 
 | príkaz | vstup | výstup |
 |---|---|---|
-| `profile_get` | — | `{ id, name, color, bundled, dataDir, platform }` |
+| `profile_get` | — | `{ id, name, color, bundled, dataDir, platform, accountMode }` |
 | `state_load` | — | `object` (obsah `state.json` alebo `{}`) |
 | `state_save` | `{ state }` | — (atomicky: tmp + rename) |
 | `folders_list` | `{ base? }` | `string[]` (podpriečinky `baseDir`, bez skrytých, zoradené) |
@@ -163,15 +208,15 @@ Parametre v JS sú camelCase (Tauri default).
 | `update_check` | — | `{ current, latest, ready } \| null` (Linux a macOS, viď Aktualizácia) |
 | `update_install` | — | — (pri úspechu reštart appky; chyba = text) |
 | `update_restart` | — | — (len reštart, verziu už nainštalovalo iné okno) |
-| `secure_status` | — | `{ pinSet, unlocked, accountMode, apiKeySet, lockedSeconds }` |
+| `secure_status` | — | `{ pinSet, unlocked, accountMode, apiKeySet, deepseekKeySet, lockedSeconds }` |
 | `pin_set` | `{ newPin, oldPin? }` | — (prvé nastavenie bez oldPin; PIN 4–8 číslic) |
 | `pin_unlock` | `{ pin }` | `bool` (odomkne na 15 min; 5 zlých → zámok 60 s) |
 | `pin_lock` | — | — |
 | `account_set_mode` 🔒 | `{ mode }` | — |
-| `api_key_set` 🔒 | `{ key }` (`null` = zmazať) | — |
+| `api_key_set` 🔒 | `{ key, provider? }` (`null` = zmazať, `provider` = `anthropic` (default) \| `deepseek`) | — |
 | `account_status` 🔒 | — | `string` |
 | `account_logout` 🔒 | — | `string` |
-| `profile_clone` 🔒 | `{ name, color }` | `string` (cesta k novej .app) |
+| `profile_clone` 🔒 | `{ name, color, provider?, apiKey? }` (`provider` = `claude` (default) \| `deepseek`) | `string` (cesta k novej .app) |
 | `app_open` | `{ path }` | — |
 | `app_quit` | — | — |
 
@@ -194,7 +239,8 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
     fontZoom: 0,                     // Cmd+= / Cmd+- / Cmd+0, pripočíta sa k font.size
     restoreSessions: true,
     shareClaudeSetup: true,
-    showTemplateBar: true
+    showTemplateBar: true,
+    deepseekModel: "deepseek-flash"  // režim deepseek: deepseek-flash | deepseek-v4-pro
   },
   terminalThemes: [ /* vlastné témy, tvar nižšie */ ],
   templates: [ { id, name, content, mode: "insert" | "send", color } ],
@@ -244,12 +290,13 @@ v `tabLogic.js`.
 | `src/terminal/themes.js` — `BUILTIN_THEMES`, `getTheme(state, id)`, `toXtermOptions(theme, fontZoom)`, `SAMPLE_ANSI` (ukážkový výstup pre náhľad) | scaffold |
 | `src/terminal/xtermFactory.js` — `createTerminal(container, theme, fontZoom) → { term, fit, setTheme(theme, fontZoom), dispose }` (webgl s fallbackom, fit, web-links cez opener, unicode11) | scaffold |
 | `src/App.jsx`, `src/main.jsx`, `src/styles/global.css` (tokeny light/dark, `--accent`) | scaffold |
+| `src/profileLabel.js` — meno appky, titulok okna, modely DeepSeeku | scaffold |
 | `src/components/claude/*` + `src/styles/claude.css` | Claude panel |
 | `src/components/settings/*` + `src/styles/settings.css` | Nastavenia |
 | `src-tauri/**` | Rust backend |
 
-`App.jsx`: horná lišta (bodka vo farbe profilu + meno, `TabBar` z Claude panelu,
-ozubené koliesko). Hlavná plocha = `ClaudePanel` (vždy namontovaný, skrytý cez
+`App.jsx`: horná lišta (štítok s menom appky vo farbe profilu, v režime `deepseek` štítok
+s modelom, `TabBar` z Claude panelu, ozubené koliesko). Hlavná plocha = `ClaudePanel` (vždy namontovaný, skrytý cez
 `display:none`) alebo `Settings`. App posiela do `Settings` prop
 `onOpenLoginTab()`, ktorý v Claude paneli otvorí tab druhu `login`.
 
@@ -259,6 +306,8 @@ Udalosti na `window` medzi App a Claude panelom:
   keď sú otvorené Nastavenia).
 - `whcc:confirm-quit` (cancelable, `detail.quit()`) — App → panel: panel ju zruší
   cez `preventDefault()`, ak bežia sessiony, opýta sa a po súhlase zavolá `detail.quit()`.
+- `whcc:account-mode` (`detail` = režim) — Nastavenia → App: režim účtu sa zmenil, lišta
+  a titulok okna sa prepočítajú.
 - `TabBar` sa renderuje portálom do `#topbar-center`.
 
 ### Claude panel
@@ -305,10 +354,11 @@ Udalosti na `window` medzi App a Claude panelom:
 - **Šablóny:** CRUD (`name`, `content`, `mode`, `color`), poradie ťahaním.
 - **Všeobecné:** `baseDir`, `restoreSessions`, `shareClaudeSetup`, `showTemplateBar`.
 - **Účet a predplatné 🔒** (skrytá sekcia za PINom): prvé nastavenie PINu (2× zadať),
-  odomknutie, potom: režim účtu (3 možnosti s popisom), „Skontrolovať prihlásenie“,
+  odomknutie, potom: režim účtu (4 možnosti s popisom), „Skontrolovať prihlásenie“,
   „Prihlásiť sa“ (→ `onOpenLoginTab`), „Odhlásiť“, API kľúč (heslo, uložiť/zmazať,
-  „uložený ✓“), zmena PINu, „Vytvoriť appku pre ďalšie predplatné“ (meno, farba →
-  cesta + „Otvoriť“), „Zamknúť“.
+  „uložený ✓“), v režime `deepseek` namiesto toho DeepSeek kľúč, výber modelu a upozornenie,
+  kam odchádzajú dáta; zmena PINu, „Vytvoriť klon appky“ (typ, meno, farba, pri DeepSeeku
+  kľúč → cesta + „Otvoriť“), „Zamknúť“.
 
 ---
 
@@ -373,7 +423,7 @@ Mac-špecifický kód je za `#[cfg(target_os = "macos")]`, Linux za
   `Builder::run` alebo `glib::set_prgname`), nie odhadom.
 
 **Klon na Linuxe** (`profile_clone`, rovnaký príkaz a PIN ako na Macu)
-1. `id` ako na Macu, zapíš `<data>/profiles/<id>/profile.json` `{id, name, color}`.
+1. `id` ako na Macu, zapíš `<data>/profiles/<id>/profile.json` `{id, name, color, accountMode?}`.
 2. Ikona: rovnaký odznak ako na Macu → `<data>/profiles/<id>/icon.png` (512 px).
 3. Spúšťač `~/.local/share/applications/wanderhub-cc-<id>.desktop`:
    `Name=CC <name>`, `Exec="<current_exe>" --profile <id>`, `Icon=<cesta k icon.png>`,

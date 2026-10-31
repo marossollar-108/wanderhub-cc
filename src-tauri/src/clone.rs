@@ -8,11 +8,32 @@ use std::process::Command;
 
 #[cfg(target_os = "macos")]
 use crate::profile::app_bundle_path;
+use crate::account::AccountMode;
 use crate::profile::{make_profile_id, parse_hex_color, validate_clone_name, Profile};
-use crate::secure::require_unlocked;
+use crate::secure::{require_unlocked, store_deepseek_key};
 use crate::state::AppState;
 
 const BASE_ICON: &[u8] = include_bytes!("../icons/base-1024.png");
+
+/// Čo klon dostane podľa typu: počiatočný režim účtu a kľúč do Keychainu.
+#[derive(Debug, Default, PartialEq)]
+pub struct CloneAccount {
+    pub mode: Option<String>,
+    pub key: Option<String>,
+}
+
+/// `claude`/nič = default klonu (vlastné predplatné). `deepseek` = hneď v režime DeepSeek,
+/// prázdny kľúč sa dá doplniť neskôr priamo v klone.
+pub fn clone_account(provider: Option<&str>, key: Option<String>) -> Result<CloneAccount, String> {
+    match provider {
+        None | Some("claude") => Ok(CloneAccount::default()),
+        Some("deepseek") => Ok(CloneAccount {
+            mode: Some(AccountMode::DeepSeek.as_str().to_string()),
+            key: key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()),
+        }),
+        Some(_) => Err("Neznámy typ klonu.".into()),
+    }
+}
 
 /// Zmieša farbu `c` s krycou silou `a` (0–1) cez existujúci pixel.
 fn blend(px: &mut Rgba<u8>, c: (u8, u8, u8), a: f32) {
@@ -91,7 +112,7 @@ fn make_icns(color: (u8, u8, u8), tmp: &Path) -> Result<PathBuf, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn do_clone(source: &Path, name: &str, color_hex: &str) -> Result<String, String> {
+fn do_clone(source: &Path, name: &str, color_hex: &str, account: CloneAccount) -> Result<String, String> {
     let name = validate_clone_name(name)?;
     let color = parse_hex_color(color_hex)?;
     let target = PathBuf::from(format!("/Applications/CC {name}.app"));
@@ -105,7 +126,7 @@ fn do_clone(source: &Path, name: &str, color_hex: &str) -> Result<String, String
     let res = (|| -> Result<(), String> {
         run(Command::new("ditto").arg(source).arg(&target), "ditto")?;
         let resources = target.join("Contents/Resources");
-        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string() };
+        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string(), account_mode: account.mode };
         std::fs::write(resources.join("profile.json"), serde_json::to_vec_pretty(&profile).unwrap())
             .map_err(|e| format!("Zápis profile.json zlyhal: {e}"))?;
         let plist = target.join("Contents/Info.plist");
@@ -122,6 +143,9 @@ fn do_clone(source: &Path, name: &str, color_hex: &str) -> Result<String, String
         run(Command::new("xattr").arg("-cr").arg(&target), "xattr")?;
         run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&target), "codesign")?;
         run(Command::new("touch").arg(&target), "touch")?;
+        if let Some(k) = &account.key {
+            store_deepseek_key(&id, k)?;
+        }
         Ok(())
     })();
     let _ = std::fs::remove_dir_all(&tmp);
@@ -135,7 +159,13 @@ fn do_clone(source: &Path, name: &str, color_hex: &str) -> Result<String, String
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub async fn profile_clone(handle: tauri::AppHandle, name: String, color: String) -> Result<String, String> {
+pub async fn profile_clone(
+    handle: tauri::AppHandle,
+    name: String,
+    color: String,
+    provider: Option<String>,
+    api_key: Option<String>,
+) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
         let app = handle.state::<AppState>();
@@ -143,7 +173,7 @@ pub async fn profile_clone(handle: tauri::AppHandle, name: String, color: String
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let source = app_bundle_path(&exe)
             .ok_or("Klonovať sa dá len z nainštalovanej appky (npm run release)")?;
-        do_clone(&source, &name, &color)
+        do_clone(&source, &name, &color, clone_account(provider.as_deref(), api_key)?)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -200,7 +230,7 @@ pub fn desktop_entry(name: &str, exe: &str, id: &str, icon: &str) -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn do_clone_linux(exe: &Path, name: &str, color_hex: &str) -> Result<String, String> {
+fn do_clone_linux(exe: &Path, name: &str, color_hex: &str, account: CloneAccount) -> Result<String, String> {
     use std::io::Write;
     let name = validate_clone_name(name)?;
     let color = parse_hex_color(color_hex)?;
@@ -215,7 +245,7 @@ fn do_clone_linux(exe: &Path, name: &str, color_hex: &str) -> Result<String, Str
 
     let res = (|| -> Result<(), String> {
         std::fs::create_dir_all(&profile_dir).map_err(|e| format!("Nepodarilo sa vytvoriť priečinok profilu: {e}"))?;
-        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string() };
+        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string(), account_mode: account.mode };
         std::fs::write(profile_dir.join("profile.json"), serde_json::to_vec_pretty(&profile).unwrap())
             .map_err(|e| format!("Zápis profile.json zlyhal: {e}"))?;
         let icon = profile_dir.join("icon.png");
@@ -233,6 +263,9 @@ fn do_clone_linux(exe: &Path, name: &str, color_hex: &str) -> Result<String, Str
             .open(&desktop)
             .map_err(|e| format!("Zápis spúšťača zlyhal: {e}"))?;
         f.write_all(content.as_bytes()).map_err(|e| format!("Zápis spúšťača zlyhal: {e}"))?;
+        if let Some(k) = &account.key {
+            store_deepseek_key(&id, k)?;
+        }
         Ok(())
     })();
     if let Err(e) = res {
@@ -247,14 +280,20 @@ fn do_clone_linux(exe: &Path, name: &str, color_hex: &str) -> Result<String, Str
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn profile_clone(handle: tauri::AppHandle, name: String, color: String) -> Result<String, String> {
+pub async fn profile_clone(
+    handle: tauri::AppHandle,
+    name: String,
+    color: String,
+    provider: Option<String>,
+    api_key: Option<String>,
+) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
         let app = handle.state::<AppState>();
         require_unlocked(&app)?;
         let current = std::env::current_exe().map_err(|e| e.to_string())?;
         let exe = linux_launch_exe(std::env::var("APPIMAGE").ok().as_deref(), &current, |p| p.exists())?;
-        do_clone_linux(&exe, &name, &color)
+        do_clone_linux(&exe, &name, &color, clone_account(provider.as_deref(), api_key)?)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -285,6 +324,17 @@ fn linux_launch_exe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typ_klonu() {
+        assert_eq!(clone_account(None, Some("sk-x".into())).unwrap(), CloneAccount::default());
+        assert_eq!(clone_account(Some("claude"), Some("sk-x".into())).unwrap(), CloneAccount::default());
+        let a = clone_account(Some("deepseek"), Some("  sk-x \n".into())).unwrap();
+        assert_eq!((a.mode.as_deref(), a.key.as_deref()), (Some("deepseek"), Some("sk-x")));
+        let a = clone_account(Some("deepseek"), Some("   ".into())).unwrap();
+        assert_eq!((a.mode.as_deref(), a.key), (Some("deepseek"), None));
+        assert!(clone_account(Some("iny"), None).is_err());
+    }
 
     #[test]
     fn linux_spustac_ukazuje_na_trvalu_binarku() {

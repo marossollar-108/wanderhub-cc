@@ -7,12 +7,32 @@ use std::time::{Duration, Instant};
 
 /// Skript je pevný; dáta idú len ako pozičné argumenty (`"$@"`), nikdy do reťazca.
 /// `unset` prebehne až po načítaní login profilu, aby ho `.zprofile` neprebil.
+/// DeepSeek: premenné z návodu api-docs.deepseek.com/quick_start/agent_integrations/claude_code
+/// (overené 31. 10. 2026). Exportujú sa až tu, aby ich login profil nemohol prebiť.
+/// `CC_NEW=1`: spúšťače hľadajú konverzáciu v `~/.claude/projects` a `claude --continue` by
+/// v oddelenom priečinku DeepSeeku skončil chybou, že konverzáciu nenašiel.
+/// Bez kľúča sa zdedené smerovanie na DeepSeek zmaže: appka spustená z DeepSeek tabu by inak
+/// poslala bežné session na jeho servery. Vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.
 macro_rules! script_prolog {
     () => {
         r#"unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
 [ -n "$WHCC_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$WHCC_CONFIG_DIR"
 [ -n "$WHCC_API_KEY" ] && export ANTHROPIC_API_KEY="$WHCC_API_KEY"
-unset WHCC_CONFIG_DIR WHCC_API_KEY
+if [ -n "$WHCC_DEEPSEEK_KEY" ]; then
+  export ANTHROPIC_AUTH_TOKEN="$WHCC_DEEPSEEK_KEY" ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic
+  export ANTHROPIC_MODEL="$WHCC_DEEPSEEK_MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$WHCC_DEEPSEEK_MODEL"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="$WHCC_DEEPSEEK_MODEL"
+  export ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash
+  export CLAUDE_CODE_EFFORT_LEVEL=max CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432 CC_NEW=1
+else
+  case "$ANTHROPIC_BASE_URL" in
+    *api.deepseek.com*)
+      unset ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
+      unset ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CC_NEW
+      ;;
+  esac
+fi
+unset WHCC_CONFIG_DIR WHCC_API_KEY WHCC_DEEPSEEK_KEY WHCC_DEEPSEEK_MODEL
 "#
     };
 }
@@ -103,8 +123,9 @@ where
     for k in STRIPPED_ENV {
         env.remove(k);
     }
-    env.remove("WHCC_CONFIG_DIR");
-    env.remove("WHCC_API_KEY");
+    for k in ["WHCC_CONFIG_DIR", "WHCC_API_KEY", "WHCC_DEEPSEEK_KEY", "WHCC_DEEPSEEK_MODEL"] {
+        env.remove(k);
+    }
     if let Some(d) = config_dir {
         env.insert("WHCC_CONFIG_DIR".into(), d.to_string_lossy().into_owned());
     }
@@ -127,6 +148,13 @@ where
     }
     env.insert("PATH".into(), parts.join(":"));
     env
+}
+
+/// Režim DeepSeek: kľúč a model pre prológ skriptu. `[1m]` zapína v Claude Code okno 1M tokenov,
+/// do API ide model bez tejto prípony. Hodnota sa skladá tu, lebo v zsh by `$X[1m]` bol index.
+pub fn add_deepseek_env(env: &mut BTreeMap<String, String>, key: &str, model: &str) {
+    env.insert("WHCC_DEEPSEEK_KEY".into(), key.to_string());
+    env.insert("WHCC_DEEPSEEK_MODEL".into(), format!("{model}[1m]"));
 }
 
 /// Spustí `claude <args>` cez rovnaký zsh skript, počká (limit) a vráti spojený výstup.
@@ -220,6 +248,108 @@ mod tests {
         let e = build_env(base(), Path::new("/h"), Some(Path::new("/d/claude")), Some("sk-x"));
         assert_eq!(e["WHCC_API_KEY"], "sk-x");
         assert!(!e.contains_key("ANTHROPIC_API_KEY"));
+    }
+
+    #[test]
+    fn env_deepseek() {
+        let mut e = build_env(base(), Path::new("/h"), Some(Path::new("/d/claude-deepseek")), None);
+        add_deepseek_env(&mut e, "sk-ds", "deepseek-v4-pro");
+        assert_eq!(e["WHCC_DEEPSEEK_KEY"], "sk-ds");
+        assert_eq!(e["WHCC_DEEPSEEK_MODEL"], "deepseek-v4-pro[1m]");
+        assert!(!e.contains_key("WHCC_API_KEY") && !e.contains_key("ANTHROPIC_AUTH_TOKEN"));
+    }
+
+    #[test]
+    fn zdedene_whcc_premenne_sa_mazu() {
+        let mut b = base();
+        b.push(("WHCC_DEEPSEEK_KEY".into(), "zly".into()));
+        b.push(("WHCC_DEEPSEEK_MODEL".into(), "zly".into()));
+        let e = build_env(b, Path::new("/h"), None, None);
+        assert!(!e.contains_key("WHCC_DEEPSEEK_KEY") && !e.contains_key("WHCC_DEEPSEEK_MODEL"));
+    }
+
+    /// Spustí SCRIPT naozaj: `claude` je tu skript, ktorý vypíše svoje prostredie.
+    #[cfg(unix)]
+    fn claude_env(sh: &str, deepseek: bool, inherited: &[(&str, &str)]) -> Option<String> {
+        use std::os::unix::fs::PermissionsExt;
+        if !Path::new(sh).exists() {
+            return None;
+        }
+        let d = std::env::temp_dir().join(format!("whcc-t-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        let stub = d.join("claude");
+        std::fs::write(&stub, "#!/bin/sh\nenv\n").unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut env = BTreeMap::new();
+        env.insert("PATH".to_string(), format!("{}:/usr/bin:/bin", d.display()));
+        env.extend(inherited.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        if deepseek {
+            add_deepseek_env(&mut env, "sk-ds", "deepseek-flash");
+        }
+        let out = Command::new(sh).args(["-c", SCRIPT, "claude"]).env_clear().envs(&env).output().unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(out.status.success(), "{sh}: {}", String::from_utf8_lossy(&out.stderr));
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn script_exportuje_deepseek_v_kazdom_shelli() {
+        let mut ran = 0;
+        for sh in ["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/zsh"] {
+            let Some(out) = claude_env(sh, true, &[("ANTHROPIC_BASE_URL", "http://cudzi")]) else { continue };
+            ran += 1;
+            for line in [
+                "ANTHROPIC_AUTH_TOKEN=sk-ds",
+                "ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic",
+                "ANTHROPIC_MODEL=deepseek-flash[1m]",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-flash[1m]",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-flash[1m]",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash",
+                "CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash",
+                "CLAUDE_CODE_EFFORT_LEVEL=max",
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432",
+                "CC_NEW=1",
+            ] {
+                assert!(out.lines().any(|l| l == line), "{sh}: chýba {line}\n{out}");
+            }
+            assert!(!out.contains("WHCC_"), "{sh}: pomocné premenné nesmú ísť do claude\n{out}");
+        }
+        assert!(ran > 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bez_deepseek_kluca_sa_nic_neexportuje() {
+        let out = claude_env("/bin/sh", false, &[("ANTHROPIC_BASE_URL", "http://cudzi")]).unwrap();
+        assert!(!out.contains("ANTHROPIC_AUTH_TOKEN") && !out.contains("ANTHROPIC_MODEL"));
+        assert!(!out.contains("api.deepseek.com"));
+        assert!(out.lines().any(|l| l == "ANTHROPIC_BASE_URL=http://cudzi"), "vlastná proxy ostáva\n{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zdedeny_deepseek_sa_v_beznom_rezime_zmaze() {
+        let inherited = [
+            ("ANTHROPIC_BASE_URL", "https://api.deepseek.com/anthropic"),
+            ("ANTHROPIC_MODEL", "deepseek-flash[1m]"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "deepseek-flash[1m]"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "deepseek-flash[1m]"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "deepseek-flash"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "deepseek-flash"),
+            ("CLAUDE_CODE_EFFORT_LEVEL", "max"),
+            ("CC_NEW", "1"),
+        ];
+        let mut ran = 0;
+        for sh in ["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/zsh"] {
+            let Some(out) = claude_env(sh, false, &inherited) else { continue };
+            ran += 1;
+            for (name, _) in inherited {
+                let prefix = format!("{name}=");
+                assert!(!out.lines().any(|l| l.starts_with(&prefix)), "{sh}: ostalo {name}\n{out}");
+            }
+        }
+        assert!(ran > 0);
     }
 
     #[test]

@@ -3,11 +3,13 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { profileGet, onCloseRequested, appQuit, updateCheck, updateInstall, updateRestart } from './api.js';
 import { isLinux, isMac } from './platform.js';
 import { busyTabCount } from './components/claude/activity.js';
+import { readableText } from './components/claude/tabLogic.js';
+import { appLabel, engineOf, windowTitle } from './profileLabel.js';
 import { useAppState, flushSave } from './store.js';
 import ClaudePanel from './components/claude/ClaudePanel.jsx';
 import Settings from './components/settings/Settings.jsx';
 
-const DEFAULT_PROFILE = { id: 'main', name: 'Hlavný', color: '#EB002F' };
+const DEFAULT_PROFILE = { id: 'main', name: 'Hlavný', color: '#EB002F', accountMode: 'main' };
 
 /**
  * Kontrakt zatvárania appky (pre Claude panel):
@@ -157,15 +159,20 @@ function useResolvedTheme(pref) {
 export default function App() {
   const [view, setView] = useState('claude'); // 'claude' | 'settings'
   const [settingsSection, setSettingsSection] = useState('appearance');
-  const [profile, setProfile] = useState(DEFAULT_PROFILE);
+  const [profile, setProfile] = useState(null); // null = ešte sa načítava, titulok ostáva z Rustu
   const appTheme = useAppState((s) => s.settings.appTheme);
+  const deepseekModel = useAppState((s) => s.settings.deepseekModel);
+  const engine = profile && engineOf(profile, deepseekModel);
   const theme = useResolvedTheme(appTheme);
   const update = useUpdate();
 
   useEffect(() => {
     profileGet()
       .then(setProfile)
-      .catch((e) => console.error('profile_get zlyhal:', e));
+      .catch((e) => {
+        console.error('profile_get zlyhal:', e);
+        setProfile(DEFAULT_PROFILE);
+      });
   }, []);
 
   useEffect(() => {
@@ -173,13 +180,22 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    const title = `CC – ${profile.name}`;
+    if (!profile) return;
+    const title = windowTitle(profile, engine);
     document.title = title;
     document.documentElement.style.setProperty('--accent', profile.color);
+    document.documentElement.style.setProperty('--accent-text', readableText(profile.color) || '#ffffff');
     getCurrentWindow()
       .setTitle(title)
       .catch(() => {});
-  }, [profile]);
+  }, [profile, engine]);
+
+  // režim účtu zmenený v Nastaveniach → lišta a titulok hneď ukážu nový model
+  useEffect(() => {
+    const onMode = (e) => setProfile((p) => p && { ...p, accountMode: e.detail });
+    window.addEventListener('whcc:account-mode', onMode);
+    return () => window.removeEventListener('whcc:account-mode', onMode);
+  }, []);
 
   // klik na tab v hornej lište, keď sú otvorené Nastavenia
   useEffect(() => {
@@ -214,8 +230,12 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="topbar-profile">
-          <span className="profile-dot" />
-          <span className="profile-name">{profile.name}</span>
+          {profile && <span className="profile-name">{appLabel(profile)}</span>}
+          {engine && (
+            <span className="profile-engine" title="Na tomto modeli bežia nové taby">
+              {engine}
+            </span>
+          )}
         </div>
         {/* sem Claude panel môže vložiť lištu tabov (portál do #topbar-center) */}
         <div className="topbar-center" id="topbar-center" />

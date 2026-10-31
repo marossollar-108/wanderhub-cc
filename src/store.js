@@ -2,6 +2,7 @@
 // `updateState` je immutable, uloženie je debounced (500 ms).
 import { useSyncExternalStore } from 'react';
 import { stateLoad, stateSave } from './api.js';
+import { DEFAULT_DEEPSEEK_MODEL } from './profileLabel.js';
 
 const SAVE_DELAY_MS = 500;
 
@@ -17,6 +18,7 @@ export function defaultState() {
       shareClaudeSetup: true,
       showTemplateBar: true,
       launchersDir: '~/Documents/GitHub/claudecode-setup/terminal',
+      deepseekModel: DEFAULT_DEEPSEEK_MODEL, // len pre režim účtu DeepSeek
     },
     terminalThemes: [],
     templates: [],

@@ -70,7 +70,9 @@ jobs:
           mkdir -p dist-macos
           ditto -c -k --sequesterRsrc --keepParent "$app" dist-macos/WanderHUB.CC_universal.app.zip
 
+      # plná kvóta artefaktov nesmie zablokovať release, ten je jediný, z ktorého sa aktualizuje
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: wanderhub-cc-macos
           if-no-files-found: error

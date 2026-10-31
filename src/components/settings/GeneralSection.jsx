@@ -97,7 +97,7 @@ export default function GeneralSection() {
           checked={settings.shareClaudeSetup}
           onChange={(v) => setSetting('shareClaudeSetup', v)}
           label="Zdieľať moje pravidlá, skilly, agentov, hooky a pamäť z ~/.claude"
-          description="Platí pre appky s vlastným predplatným alebo API kľúčom. Prihlásenie a história účtu ostávajú oddelené."
+          description="Platí pre appky s vlastným predplatným, API kľúčom alebo DeepSeekom (ten pamäť nedostane). Prihlásenie a história účtu ostávajú oddelené."
         />
       </div>
     </section>

@@ -44,10 +44,12 @@ export const pinUnlock = (pin) => invoke('pin_unlock', { pin });
 export const pinLock = () => invoke('pin_lock');
 // 🔒 vyžadujú odomknutý PIN
 export const accountSetMode = (mode) => invoke('account_set_mode', { mode });
-export const apiKeySet = (key) => invoke('api_key_set', { key }); // key = null zmaže kľúč
+// key = null zmaže kľúč; provider = 'anthropic' | 'deepseek'
+export const apiKeySet = (key, provider) => invoke('api_key_set', { key, provider });
 export const accountStatus = () => invoke('account_status');
 export const accountLogout = () => invoke('account_logout');
-export const profileClone = (name, color) => invoke('profile_clone', { name, color });
+// provider = 'claude' | 'deepseek'; apiKey = DeepSeek kľúč pre nový klon (môže byť null)
+export const profileClone = (name, color, provider, apiKey) => invoke('profile_clone', { name, color, provider, apiKey });
 
 // --- appka ---
 export const appOpen = (path) => invoke('app_open', { path });

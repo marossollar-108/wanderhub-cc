@@ -154,6 +154,10 @@ pub fn run() {
                 (profile, data_dir, bundled)
             };
             std::fs::create_dir_all(&data_dir)?;
+            // hneď pri štarte, inak by klon chvíľu niesol titulok hlavnej appky z tauri.conf.json
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_title(&format!("CC {}", profile.name));
+            }
             app.manage(AppState {
                 profile,
                 bundled,
