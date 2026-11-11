@@ -40,6 +40,9 @@ keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 arboard = { version = "3", features = ["image-data", "wayland-data-control"] }
 # rovnaká verzia ako v Cargo.lock (ťahá ju tauri/tao); na nastavenie prgname pred štartom GTK
 glib = "0.18"
+# webview prehliadača v GtkFixed nad hlavným webview (Tauri na Linuxe pozicovanie v boxe nevie).
+# Rovnaká verzia aj feature set ako ťahá tauri-runtime-wry, aby vznikla jedna inštancia cratu.
+wry = { version = "0.57.0", default-features = false, features = ["os-webview", "linux-body"] }
 # rovnaká verzia ako v Cargo.lock; Cmd+C / Cmd+V v okne GTK (src/cmdkeys.rs)
 gtk = "0.18"
 

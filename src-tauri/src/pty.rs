@@ -94,9 +94,10 @@ fn coalesce_loop(rx: mpsc::Receiver<Vec<u8>>, mut send: impl FnMut(Vec<u8>) -> b
 
 fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponseBody>) -> Result<SpawnResult, String> {
     let app = handle.state::<AppState>();
-    if !matches!(opts.kind.as_str(), "claude" | "login" | "launcher") {
+    if !matches!(opts.kind.as_str(), "claude" | "login" | "launcher" | "shell") {
         return Err("Neznámy druh session.".into());
     }
+    let is_shell = opts.kind == "shell";
     let state = load_state_file(&app.state_path());
     let cwd = resolve_cwd(&base_dir_setting(&state), &opts.folder)?;
     // skript spúšťača sa overí pred prípravou účtu (symlinky), nech zlá cesta nič nezapíše
@@ -108,26 +109,35 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
     } else {
         None
     };
-    let launch = account::prepare_launch(&app)?;
+    // čistý shell sa účtu netýka: prepare_launch by v režime apiKey/DeepSeek zlyhal na chýbajúcom kľúči
+    let launch = if is_shell { None } else { Some(account::prepare_launch(&app)?) };
+    // `WHCC_CONFIG_DIR` z pripraveného účtu; pre shell `launch` nie je
+    let env_config_dir = launch.as_ref().and_then(|l| l.env_config_dir.clone());
 
-    // API kľúč len pre claude session (prihlásenie ho nepotrebuje)
-    let api_key = if opts.kind != "login" && launch.mode == AccountMode::ApiKey {
-        Some(crate::secure::read_api_key(&app)?.ok_or("API kľúč nie je uložený. Ulož ho v Nastaveniach → Účet.")?)
-    } else {
-        None
+    // API kľúč len pre claude session a spúšťač (prihlásenie a shell ho nepotrebujú)
+    let api_key = match &launch {
+        Some(l) if opts.kind != "login" && l.mode == AccountMode::ApiKey => Some(
+            crate::secure::read_api_key(&app)?.ok_or("API kľúč nie je uložený. Ulož ho v Nastaveniach → Účet.")?,
+        ),
+        _ => None,
     };
-    let deepseek_key = if opts.kind != "login" && launch.mode == AccountMode::DeepSeek {
-        Some(crate::secure::read_deepseek_key(&app)?.ok_or("DeepSeek API kľúč nie je uložený. Ulož ho v Nastaveniach → Účet.")?)
-    } else {
-        None
+    let deepseek_key = match &launch {
+        Some(l) if opts.kind != "login" && l.mode == AccountMode::DeepSeek => Some(
+            crate::secure::read_deepseek_key(&app)?.ok_or("DeepSeek API kľúč nie je uložený. Ulož ho v Nastaveniach → Účet.")?,
+        ),
+        _ => None,
     };
 
     let (session_id, resumed, claude_args) = if opts.kind == "login" {
         (String::new(), false, shell::login_args())
+    } else if is_shell {
+        // čistý login shell: žiadna session, žiadny skript
+        (String::new(), false, shell::shell_argv())
     } else if let Some(script) = &launcher_script {
         let args = crate::launcher::split_args(opts.launcher_args.as_deref().unwrap_or(""))?;
         (String::new(), false, shell::launcher_argv(&script.to_string_lossy(), &args))
     } else {
+        let launch = launch.as_ref().ok_or("Chýba pripravený účet.")?;
         let (id, resumed) = account::pick_session(&launch.session_config_dir, opts.session_id.as_deref());
         let mut args = shell::session_args(&id, resumed);
         // autocompact zapnutý vždy (okno je v env, viď nižšie); samotné okno ho nezapne
@@ -147,21 +157,28 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
         (id, resumed, args)
     };
 
-    let mut env = shell::build_env(std::env::vars(), &account::home(), launch.env_config_dir.as_deref(), api_key.as_deref());
-    if opts.kind != "login" && launcher_script.is_none() {
+    let mut env = if is_shell {
+        // shell nemá WHCC_*, autocompact okno ani DeepSeek smerovanie
+        shell::build_shell_env(std::env::vars(), &account::home())
+    } else {
+        shell::build_env(std::env::vars(), &account::home(), env_config_dir.as_deref(), api_key.as_deref())
+    };
+    if opts.kind != "login" && launcher_script.is_none() && !is_shell {
         env.insert("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), AUTO_COMPACT_WINDOW.into());
     }
     if let Some(key) = &deepseek_key {
         shell::add_deepseek_env(&mut env, key, &deepseek_model_setting(&state));
     }
-    let login_shell = shell::login_shell();
-    let mut cmd = CommandBuilder::new(&login_shell);
+    let program = if is_shell { shell::user_shell() } else { shell::login_shell() };
+    let mut cmd = CommandBuilder::new(&program);
     cmd.env_clear();
     for (k, v) in &env {
         cmd.env(k, v);
     }
-    if launcher_script.is_some() {
-        cmd.args(&claude_args); // už úplný argv (-l -c SCRIPT_LAUNCHER launcher <cesta> …)
+    if launcher_script.is_some() || is_shell {
+        // launcher: už úplný argv (-l -c SCRIPT_LAUNCHER launcher <cesta> …)
+        // shell: len -l, žiadny -c ani skript
+        cmd.args(&claude_args);
     } else {
         cmd.args(shell::zsh_argv(&claude_args));
     }
@@ -170,7 +187,7 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
     let size = PtySize { rows: opts.rows.max(1), cols: opts.cols.max(1), pixel_width: 0, pixel_height: 0 };
     let pair = native_pty_system().openpty(size).map_err(|e| format!("Nepodarilo sa otvoriť terminál: {e}"))?;
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
-        let name = std::path::Path::new(&login_shell).file_name().and_then(|n| n.to_str()).unwrap_or("shell");
+        let name = std::path::Path::new(&program).file_name().and_then(|n| n.to_str()).unwrap_or("shell");
         format!("Nepodarilo sa spustiť {name}: {e}")
     })?;
     drop(pair.slave);

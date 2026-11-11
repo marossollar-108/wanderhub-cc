@@ -1,7 +1,8 @@
 # WanderHUB CC — špecifikácia v1
 
-Osekaná sestra WanderHUB (`~/Documents/GitHub/wander-hub`): **len Claude Code sessiony
-+ nastavenia**. Žiadny bežný terminál, Consult, prehliadač, sync, logy.
+Osekaná sestra WanderHUB (`~/Documents/GitHub/wander-hub`): **Claude Code sessiony,
+čistý lokálny terminál + nastavenia**. Žiadny Consult, sync, logy. Vstavaný prehliadač
+sa pripravuje (priorita: Linux).
 
 Jedna nainštalovaná `.app` = jeden **profil** = jedno predplatné (alebo API kľúč, alebo DeepSeek).
 Na jednom Macu beží naraz viac appiek (`WanderHUB CC.app`, `CC Firma.app`, …), každá
@@ -178,6 +179,12 @@ vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.)
   Dôvod: vlastná svetlá téma (napr. `custom:lamaon`, text `#14100C`) je na tmavom okne
   nečitateľná. Spúšťače (`launcher`) si tému riešia samy, `login` nič.
 - Druh `login`: args `auth login`, žiadna session.
+- Druh `shell` (čistý lokálny terminál, bez Claude Code): proces = `$SHELL`, ak je to
+  absolútna cesta k existujúcemu súboru, inak `login_shell()`; args len `-l` (žiadne
+  `-c`, žiadny skript). Účet sa nepripravuje (`prepare_launch` sa nevolá), kľúče sa
+  nečítajú, žiadna session – `sessionId` je `""`, `resumed` `false`. Env = `build_env`
+  bez `WHCC_*`, bez `CLAUDE_CODE_AUTO_COMPACT_WINDOW` a bez DeepSeek `ANTHROPIC_*`
+  (vlastná proxy používateľa ostáva). Po reštarte appky sa tab vráti ako nový shell.
 - `cwd` = `baseDir/folder` (`baseDir` default `~/Documents/GitHub`; prázdny folder =
   `baseDir`). Neexistujúci priečinok → chyba.
 - Výstup: čítacie vlákno → `tauri::ipc::Channel` ako **surové bajty**
@@ -244,7 +251,10 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
   },
   terminalThemes: [ /* vlastné témy, tvar nižšie */ ],
   templates: [ { id, name, content, mode: "insert" | "send", color } ],
-  tabs: [ { id, label, color, folder, groupId, sessionId, themeId?, pinned? } ],  // themeId: vlastná téma okna tabu
+  // kind: chýba = claude, "login", "launcher", "shell" (čistý terminál, bez sessionId)
+  // alebo "browser" (vstavaný prehliadač; namiesto sessionId má `browser`)
+  tabs: [ { id, kind?, label, color, folder, groupId, sessionId, themeId?, pinned?, browser? } ],
+  // browser: { sheets: [ { id, url, title } ], activeSheetId }   — url "" = nová karta
   folderThemes: { "<folder>": "<themeId>" },  // téma okna, ktorú mal priečinok naposledy
   activeTabId: "…",
   groups: [ { id, name, color, collapsed, split? } ]  // split: id tabov zobrazených vedľa seba
@@ -292,6 +302,7 @@ v `tabLogic.js`.
 | `src/App.jsx`, `src/main.jsx`, `src/styles/global.css` (tokeny light/dark, `--accent`) | scaffold |
 | `src/profileLabel.js` — meno appky, titulok okna, modely DeepSeeku | scaffold |
 | `src/components/claude/*` + `src/styles/claude.css` | Claude panel |
+| `src/components/browser/BrowserPane.jsx` + `src/styles/browser.css` | Prehliadač (Linux) |
 | `src/components/settings/*` + `src/styles/settings.css` | Nastavenia |
 | `src-tauri/**` | Rust backend |
 
@@ -345,6 +356,11 @@ Udalosti na `window` medzi App a Claude panelom:
   v bracketed paste `\x1b[200~…\x1b[201~`.
 - Lišta šablón (dá sa skryť): čipy; `insert` = vloží text (bracketed paste) bez Enter,
   `send` = text + `\r`.
+- **Čistý terminál** (`kind: "shell"`): dialóg nového tabu má tretí režim „Terminál“
+  (priečinok, názov, farba; bez témy okna). Tab má v lište značku `>_`, dá sa dať vedľa
+  seba, do skupiny aj pripnúť. Bodka je sivá, keď PTY beží, a prázdny krúžok, keď nie
+  (titulky Claude sa ignorujú). Obrázok zo schránky sa nevkladá; textový paste a
+  drag&drop ciest fungujú. Po skončení „Terminál skončil“ + „Spustiť znova“ (nový shell).
 
 ### Nastavenia
 - **Vzhľad:** téma appky; výber témy terminálu so **živým náhľadom** (malý xterm so
@@ -392,6 +408,45 @@ Riadok musí byť medzi prvými 40 riadkami. Kľúče `name` (povinný), `color`
 |---|---|---|
 | `launchers_list` | `{ dir? }` | `[{ id, name, color, description, path }]` zoradené podľa `name` |
 | `pty_spawn` | `opts` navyše `kind: "launcher"`, `launcher`, `launcherArgs` | `{ ptyId, sessionId: "", resumed: false }` |
+
+---
+
+## Vstavaný prehliadač (Linux, v4)
+
+Panel `kind: "browser"` sa správa ako každý iný tab: dá sa dať vedľa seba, do skupiny,
+pripnúť aj ťahať. **Sheety** sú taby vo vnútri panela (Chrome štýl): lišta sheetov,
+adresný riadok, späť/vpred/reload. `url: ""` = lokálna nová karta (webview sa nevytvára).
+
+**Technicky:** Tauri na Linuxe vkladá child webview do `GtkBox`, kde sa pozicovať nedá.
+Appka si preto okno raz prebalí: hlavné webview presunie do `GtkOverlay` a navrch pridá
+`GtkFixed`; webview prehliadača vytvára priamo cez `wry` do tohto `GtkFixed`
+(`src-tauri/src/browser_linux.rs`). Súradnice sú CSS px relatívne k obsahovej ploche okna.
+Jeden sheet = jedno webview s labelom `bw-<tabId>-<sheetId>`.
+
+- Odkaz z terminálu → nový browser tab **vedľa** zdrojového terminálu (`withLinkSplit`:
+  zdroj aj browser v skupine, `group.split` obsahuje oba). Cmd/Ctrl+klik → systémový prehliadač.
+- `target=_blank`/`window.open` → nový sheet v tom istom paneli (handler vráti `Deny` + event).
+- `mailto:`/`tel:` a iné schémy → systém (`browser-external` event).
+- Sťahovanie: `~/Downloads`, rovnaký názov sa neprepíše („ (2)“).
+- Cookies/prihlásenia: `<data>/browser` (per profil), takže prihlásenie prežije reštart.
+- Skryté sheety, neaktívne panely a modály/Nastavenia webview skryjú (`browser_layout`,
+  `browser_suspend`), inak by natívne view prekrylo HTML.
+- Na macOS/Windows sú príkazy stub s chybou „Vstavaný prehliadač je zatiaľ len na Linuxe.“;
+  UI tam panel neponúka.
+
+| príkaz | vstup | výstup |
+|---|---|---|
+| `browser_create` | `{ label, url, x, y, w, h }` | — |
+| `browser_layout` | `{ items: [{ label, x, y, w, h, visible }] }` | — |
+| `browser_navigate` | `{ label, url }` | — |
+| `browser_action` | `{ label, action: "back"\|"forward"\|"reload"\|"stop"\|"zoom", value? }` | — |
+| `browser_close` | `{ label }` | — |
+| `browser_suspend` | `{ suspended }` | — |
+| `browser_state` | `{ labels }` | `[{ label, url, title, loading }]` |
+
+Eventy: `browser-state` `{ label, url, title, loading }`, `browser-new-window`
+`{ label, url }`, `browser-download` `{ label, url, path, state }`, `browser-external`
+`{ label, url }`.
 
 ---
 

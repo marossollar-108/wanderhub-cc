@@ -14,7 +14,7 @@ function applyContainerStyle(container, theme) {
   container.style.background = theme.colors.background;
 }
 
-export function createTerminal(container, theme, fontZoom = 0) {
+export function createTerminal(container, theme, fontZoom = 0, onOpenUrl = null) {
   applyContainerStyle(container, theme);
 
   const term = new Terminal(toXtermOptions(theme, fontZoom));
@@ -22,7 +22,13 @@ export function createTerminal(container, theme, fontZoom = 0) {
   term.loadAddon(fit);
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = '11';
-  term.loadAddon(new WebLinksAddon((_event, uri) => openUrl(uri)));
+  // odkaz z terminálu: panel rozhodne, či ide do vstavaného alebo systémového prehliadača
+  term.loadAddon(
+    new WebLinksAddon((event, uri) => {
+      if (onOpenUrl) onOpenUrl(uri, event);
+      else openUrl(uri);
+    }),
+  );
   term.open(container);
 
   let webgl = null;

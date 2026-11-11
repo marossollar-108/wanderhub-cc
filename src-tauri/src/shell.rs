@@ -75,6 +75,25 @@ pub fn login_shell() -> String {
     }
 }
 
+/// Shell pre čistú shell session: `$SHELL`, ak je to absolútna cesta k existujúcemu súboru,
+/// inak `login_shell()`. Na rozdiel od `choose_shell` tu nie je obmedzenie na POSIX shelly —
+/// nespúšťa sa žiadny skript (len `-l`), takže fish ani nu nie sú problém.
+pub fn user_shell() -> String {
+    choose_user_shell(std::env::var("SHELL").ok().as_deref(), |p| p.is_file(), login_shell)
+}
+
+/// Testovateľná časť `user_shell`: `$SHELL` sa použije len ako absolútna cesta k existujúcemu súboru.
+pub fn choose_user_shell(
+    shell_env: Option<&str>,
+    exists: impl Fn(&Path) -> bool,
+    fallback: impl Fn() -> String,
+) -> String {
+    match shell_env.map(str::trim) {
+        Some(sh) if !sh.is_empty() && Path::new(sh).is_absolute() && exists(Path::new(sh)) => sh.to_string(),
+        _ => fallback(),
+    }
+}
+
 /// Doplnky PATH: macOS (Homebrew) alebo Linux (npm global), vždy `~/.local/bin` a `/usr/local/bin`.
 pub fn path_extras(home: &Path, linux: bool) -> Vec<String> {
     let s = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
@@ -97,6 +116,11 @@ pub fn launcher_argv(script: &str, args: &[String]) -> Vec<String> {
     let mut v = vec!["-l".to_string(), "-c".to_string(), SCRIPT_LAUNCHER.to_string(), "launcher".to_string(), script.to_string()];
     v.extend(args.iter().cloned());
     v
+}
+
+/// Celý argv čistej shell session: len `-l`, žiadny `-c` a žiadny skript.
+pub fn shell_argv() -> Vec<String> {
+    vec!["-l".to_string()]
 }
 
 /// Argumenty claude pre session: vždy `--dangerously-skip-permissions` + resume/nová.
@@ -147,6 +171,34 @@ where
         }
     }
     env.insert("PATH".into(), parts.join(":"));
+    env
+}
+
+/// `ANTHROPIC_*` premenné, ktoré exportuje DeepSeek prológ skriptu.
+const DEEPSEEK_ANTHROPIC_ENV: [&str; 5] = [
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+];
+
+/// Prostredie čistej shell session: rovnaká hygiena ako `build_env`, ale bez `WHCC_*`,
+/// bez autocompact okna a bez DeepSeek smerovania — shell nie je Claude Code session.
+pub fn build_shell_env<I>(base: I, home: &Path) -> BTreeMap<String, String>
+where
+    I: IntoIterator<Item = (String, String)>,
+{
+    let mut env = build_env(base, home, None, None);
+    // okno nastavuje appka len claude session, zdedené nemá v shelle čo robiť
+    env.remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
+    // appka spustená z DeepSeek session by inak poslala shell na cudzie servery;
+    // vlastná proxy používateľa (iná než DeepSeek) ostáva
+    if env.get("ANTHROPIC_BASE_URL").is_some_and(|u| u.contains("api.deepseek.com")) {
+        for k in DEEPSEEK_ANTHROPIC_ENV {
+            env.remove(k);
+        }
+    }
     env
 }
 
@@ -380,6 +432,58 @@ mod tests {
     }
 
     #[test]
+    fn argv_shell() {
+        // čistý login shell: len -l, žiadny -c ani skript
+        let a = shell_argv();
+        assert_eq!(a, ["-l"]);
+        assert!(!a.iter().any(|s| s == "-c"));
+    }
+
+    #[test]
+    fn env_shell_bez_claude_nastaveni() {
+        let mut b = base();
+        for (k, v) in [
+            ("WHCC_CONFIG_DIR", "/d/claude"),
+            ("WHCC_API_KEY", "sk-x"),
+            ("WHCC_DEEPSEEK_KEY", "sk-ds"),
+            ("WHCC_DEEPSEEK_MODEL", "deepseek-flash[1m]"),
+            ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "350000"),
+            ("ANTHROPIC_BASE_URL", "https://api.deepseek.com/anthropic"),
+            ("ANTHROPIC_MODEL", "deepseek-flash[1m]"),
+        ] {
+            b.push((k.to_string(), v.to_string()));
+        }
+        let e = build_shell_env(b, Path::new("/h"));
+        for k in [
+            "WHCC_CONFIG_DIR",
+            "WHCC_API_KEY",
+            "WHCC_DEEPSEEK_KEY",
+            "WHCC_DEEPSEEK_MODEL",
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_MODEL",
+        ] {
+            assert!(!e.contains_key(k), "{k}");
+        }
+        for k in STRIPPED_ENV {
+            assert!(!e.contains_key(k), "{k}");
+        }
+        // terminálové premenné a PATH ostávajú
+        assert_eq!(e["TERM"], "xterm-256color");
+        assert_eq!(e["COLORTERM"], "truecolor");
+        assert_eq!(e["LANG"], "en_US.UTF-8");
+        assert!(e.contains_key("PATH"));
+    }
+
+    #[test]
+    fn vlastna_proxy_v_shelli_ostava() {
+        let mut b = base();
+        b.push(("ANTHROPIC_BASE_URL".into(), "http://moja-proxy:8080".into()));
+        let e = build_shell_env(b, Path::new("/h"));
+        assert_eq!(e["ANTHROPIC_BASE_URL"], "http://moja-proxy:8080");
+    }
+
+    #[test]
     fn vyber_shellu() {
         let all = |_: &Path| true;
         let none = |_: &Path| false;
@@ -390,6 +494,20 @@ mod tests {
         assert_eq!(choose_shell(Some("/bin/dash"), |p| p == Path::new("/bin/dash")), "/bin/dash");
         assert_eq!(choose_shell(Some("/usr/bin/fish"), all), "/bin/bash");
         assert_eq!(choose_shell(Some("/usr/bin/nu"), all), "/bin/bash");
+    }
+
+    #[test]
+    fn vyber_shellu_sessionu() {
+        let all = |_: &Path| true;
+        let none = |_: &Path| false;
+        let zsh = || "/bin/zsh".to_string();
+        // na rozdiel od skriptu môže byť aj fish
+        assert_eq!(choose_user_shell(Some("/opt/homebrew/bin/fish"), all, zsh), "/opt/homebrew/bin/fish");
+        assert_eq!(choose_user_shell(Some("/nope/zsh"), none, zsh), "/bin/zsh");
+        // relatívna cesta ani prázdna hodnota nestačí
+        assert_eq!(choose_user_shell(Some("zsh"), all, zsh), "/bin/zsh");
+        assert_eq!(choose_user_shell(Some(""), all, zsh), "/bin/zsh");
+        assert_eq!(choose_user_shell(None, all, zsh), "/bin/zsh");
     }
 
     #[test]

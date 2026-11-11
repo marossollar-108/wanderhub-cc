@@ -91,20 +91,23 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
       { type: 'colors', value: tab.color, onPick: (c) => actions.setTabColor(tab.id, c) },
     ];
     if (tab.kind !== 'login') {
-      items.push(
-        { type: 'sep' },
-        { type: 'title', label: 'Téma okna' },
-        { label: 'Predvolená', checked: !tab.themeId || !themes.some((th) => th.id === tab.themeId), onClick: () => actions.setTabTheme(tab.id, null) },
-      );
-      const hasOwn = themes.some((th) => th.id === tab.themeId); // neznáme id = predvolená
-      themes.forEach((th) =>
-        items.push({
-          label: th.name,
-          swatch: th.colors.background,
-          checked: hasOwn && th.id === tab.themeId,
-          onClick: () => actions.setTabTheme(tab.id, th.id),
-        }),
-      );
+      // prehliadač nemá terminálovú tému
+      if (tab.kind !== 'browser') {
+        items.push(
+          { type: 'sep' },
+          { type: 'title', label: 'Téma okna' },
+          { label: 'Predvolená', checked: !tab.themeId || !themes.some((th) => th.id === tab.themeId), onClick: () => actions.setTabTheme(tab.id, null) },
+        );
+        const hasOwn = themes.some((th) => th.id === tab.themeId); // neznáme id = predvolená
+        themes.forEach((th) =>
+          items.push({
+            label: th.name,
+            swatch: th.colors.background,
+            checked: hasOwn && th.id === tab.themeId,
+            onClick: () => actions.setTabTheme(tab.id, th.id),
+          }),
+        );
+      }
       items.push(
         { type: 'sep' },
         tab.pinned
@@ -220,7 +223,9 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
         const t = it.tab;
         const split = inSplit(groups, t);
         const lastPinned = t.pinned && !tabs[tabs.indexOf(t) + 1]?.pinned;
-        const dotState = runtime[t.id]?.status === 'running' ? tabActivity(t.id) : 'off';
+        // shell nemá titulky ako Claude – bodka hovorí len to, či PTY beží
+        const running = runtime[t.id]?.status === 'running';
+        const dotState = t.kind === 'shell' ? (running ? 'idle' : 'off') : running ? tabActivity(t.id) : 'off';
         // celý tab vo farbe (vlastnej, inak skupiny), písmo čierne alebo biele podľa farby
         const color = tabColor(t, it.group);
         const style = {};
@@ -272,6 +277,16 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
                     ▸{' '}
                   </span>
                 )}
+                {t.kind === 'shell' && (
+                  <span className="claude-tab-shell" title="Čistý terminál">
+                    {'>_ '}
+                  </span>
+                )}
+                {t.kind === 'browser' && (
+                  <span className="claude-tab-browser" title="Vstavaný prehliadač">
+                    {'◎ '}
+                  </span>
+                )}
                 {t.label}
               </span>
             )}
@@ -291,6 +306,15 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
       })}
       <button className="claude-tab-new" title={`Nový tab (${shortcutLabel('newTab')})`} aria-label="Nový tab" onClick={actions.newTab}>
         +
+      </button>
+      <button
+        className="claude-tab-new"
+        title="Nový prehliadač"
+        aria-label="Nový prehliadač"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={actions.newBrowser}
+      >
+        ◎
       </button>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>

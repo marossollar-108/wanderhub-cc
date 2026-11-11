@@ -7,7 +7,8 @@ import { folderThemeFor } from './tabLogic.js';
 const MODE_KEY = 'whcc:newTabMode';
 const readMode = () => {
   try {
-    return localStorage.getItem(MODE_KEY) === 'launcher' ? 'launcher' : 'folder';
+    const m = localStorage.getItem(MODE_KEY);
+    return m === 'launcher' || m === 'shell' ? m : 'folder';
   } catch {
     return 'folder';
   }
@@ -17,6 +18,7 @@ const readMode = () => {
  * Dialóg nového tabu: hľadanie priečinka, label, farba, téma okna. `folder` '' = základný priečinok.
  * Téma sa predvyplní tou, ktorú mal priečinok naposledy (`folderThemes`); `null` = predvolená.
  * Režim „Spúšťač“ namiesto priečinka vyberie skript z `launchersDir` (+ voliteľné argumenty).
+ * Režim „Terminál“ spustí čistý shell v priečinku – bez výberu témy okna (tú netreba).
  */
 export default function NewTabDialog({
   baseDir,
@@ -26,6 +28,7 @@ export default function NewTabDialog({
   folderThemes,
   onCreate,
   onCreateLauncher,
+  onCreateShell,
   onCancel,
 }) {
   const [mode, setModeState] = useState(readMode);
@@ -107,6 +110,7 @@ export default function NewTabDialog({
   };
 
   const isLauncher = mode === 'launcher';
+  const isShell = mode === 'shell';
   const currentLauncher = launchers.find((l) => l.id === launcherId) || null;
 
   const moveLauncher = (delta) => {
@@ -119,6 +123,10 @@ export default function NewTabDialog({
   const submit = () => {
     if (isLauncher) {
       if (currentLauncher) onCreateLauncher(currentLauncher, args);
+      return;
+    }
+    if (isShell) {
+      onCreateShell({ folder: selected, label: label.trim() || selected || 'Terminál', color });
       return;
     }
     onCreate({ folder: selected, label: label.trim() || selected || 'Claude', color, themeId });
@@ -138,14 +146,17 @@ export default function NewTabDialog({
   };
 
   return (
-    <Modal title="Nová Claude session" onClose={onCancel} wide>
+    <Modal title={isShell ? 'Nový terminál' : 'Nová Claude session'} onClose={onCancel} wide>
       <div className="claude-form" onKeyDown={onKeyDown}>
         <div className="claude-mode-switch" role="tablist">
-          <button type="button" role="tab" aria-selected={!isLauncher} className={`claude-mode${!isLauncher ? ' active' : ''}`} onClick={() => setMode('folder')}>
+          <button type="button" role="tab" aria-selected={mode === 'folder'} className={`claude-mode${mode === 'folder' ? ' active' : ''}`} onClick={() => setMode('folder')}>
             Priečinok
           </button>
-          <button type="button" role="tab" aria-selected={isLauncher} className={`claude-mode${isLauncher ? ' active' : ''}`} onClick={() => setMode('launcher')}>
+          <button type="button" role="tab" aria-selected={mode === 'launcher'} className={`claude-mode${mode === 'launcher' ? ' active' : ''}`} onClick={() => setMode('launcher')}>
             Spúšťač
+          </button>
+          <button type="button" role="tab" aria-selected={isShell} className={`claude-mode${isShell ? ' active' : ''}`} onClick={() => setMode('shell')}>
+            Terminál
           </button>
         </div>
         {isLauncher ? (
@@ -233,7 +244,7 @@ export default function NewTabDialog({
           <input
             className="claude-input"
             value={label}
-            placeholder="Claude"
+            placeholder={isShell ? 'Terminál' : 'Claude'}
             onChange={(e) => {
               setLabel(e.target.value);
               setLabelTouched(true);
@@ -244,25 +255,27 @@ export default function NewTabDialog({
           <span>Farba</span>
           <ColorPicker value={color} onPick={setColor} />
         </div>
-        <div className="claude-field">
-          <span>Téma okna</span>
-          <div className="claude-theme-chips">
-            {[{ id: null, name: 'Predvolená', colors: defaultTheme.colors, title: `Predvolená (${defaultTheme.name})` }, ...themes].map(
-              (th) => (
-                <button
-                  type="button"
-                  key={th.id ?? ''}
-                  title={th.title || th.name}
-                  className={`claude-theme-chip${themeId === th.id ? ' selected' : ''}`}
-                  style={{ '--chip-bg': th.colors.background, '--chip-fg': th.colors.foreground }}
-                  onClick={() => setThemeId(th.id)}
-                >
-                  {th.name}
-                </button>
-              ),
-            )}
+        {!isShell && (
+          <div className="claude-field">
+            <span>Téma okna</span>
+            <div className="claude-theme-chips">
+              {[{ id: null, name: 'Predvolená', colors: defaultTheme.colors, title: `Predvolená (${defaultTheme.name})` }, ...themes].map(
+                (th) => (
+                  <button
+                    type="button"
+                    key={th.id ?? ''}
+                    title={th.title || th.name}
+                    className={`claude-theme-chip${themeId === th.id ? ' selected' : ''}`}
+                    style={{ '--chip-bg': th.colors.background, '--chip-fg': th.colors.foreground }}
+                    onClick={() => setThemeId(th.id)}
+                  >
+                    {th.name}
+                  </button>
+                ),
+              )}
+            </div>
           </div>
-        </div>
+        )}
           </>
         )}
       </div>

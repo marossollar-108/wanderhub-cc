@@ -64,7 +64,7 @@ function groupTogether(list) {
 }
 
 /** Zloží nový stav z nového poľa tabov; skupiny bez členov zaniknú, `split` sa upratá. */
-export function withTabs(state, tabs, groups = state.groups) {
+export function withTabs(state, tabs = state.tabs, groups = state.groups) {
   const next = normalizeGroups(tabs);
   const used = new Set(next.map((t) => t.groupId).filter(Boolean));
   return { ...state, tabs: next, groups: groups.filter((g) => used.has(g.id)).map((g) => cleanSplit(g, next)) };
@@ -107,6 +107,31 @@ export function withTabSplit(state, tabId, on, partnerId = null) {
     return { ...g, split: [...cur, ...add] };
   });
   return withTabs(state, state.tabs, groups);
+}
+
+/**
+ * Odkaz z terminálu: nový browser tab sa má ukázať vedľa zdrojového tabu.
+ * Ak zdroj nie je v skupine, založí sa skupina (meno a farba zdroja) a oba taby do nej
+ * patria; `split` obsahuje zdroj aj browser, takže `visiblePanes` vráti oba.
+ */
+export function withLinkSplit(state, sourceTabId, newTabId) {
+  const source = state.tabs.find((t) => t.id === sourceTabId);
+  if (!source) return state;
+  let tabs = state.tabs;
+  let groups = state.groups;
+  let groupId = source.groupId;
+  if (!groupId) {
+    groupId = newId('grp');
+    tabs = tabs.map((t) => (t.id === sourceTabId ? { ...t, groupId, pinned: false } : t));
+    groups = [...groups, { id: groupId, name: source.label || 'Skupina', color: source.color || null, collapsed: false }];
+  }
+  tabs = tabs.map((t) => (t.id === newTabId ? { ...t, groupId, pinned: false } : t));
+  groups = groups.map((g) => {
+    if (g.id !== groupId) return g;
+    const split = [...new Set([...(g.split || []), sourceTabId, newTabId])];
+    return { ...g, split };
+  });
+  return withTabs({ ...state, groups }, tabs, groups);
 }
 
 /** Je tab súčasťou zobrazenia vedľa seba (v skupine s aspoň dvoma takými tabmi)? */

@@ -826,3 +826,14 @@
 .claude-tab-launcher {
   opacity: 0.6;
 }
+
+/* shell tab: značka čistého terminálu pred názvom */
+.claude-tab-shell {
+  opacity: 0.6;
+  font-family: var(--font-mono);
+}
+
+/* browser tab: značka vstavaného prehliadača pred názvom */
+.claude-tab-browser {
+  opacity: 0.7;
+}

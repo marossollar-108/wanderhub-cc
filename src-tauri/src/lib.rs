@@ -1,5 +1,8 @@
 // Backend WanderHUB CC: builder, správa stavu, menu a okno. Kontrakt príkazov: docs/spec.md
 pub mod account;
+pub mod browser;
+#[cfg(target_os = "linux")]
+pub mod browser_linux;
 pub mod cctheme;
 pub mod cmdkeys;
 pub mod clipboard;
@@ -172,6 +175,24 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 cmdkeys::install(&w.gtk_window()?);
             }
+            // POC vstavaného prehliadača na Linuxe: prebalí okno a overí pozicovanie webview
+            #[cfg(target_os = "linux")]
+            if let Some(v) = std::env::var_os("WHCC_BROWSER_POC") {
+                if let Some(w) = app.get_webview_window("main") {
+                    // "overlay" = len prebalenie okna (diagnostika vstupu), inak POC webview
+                    if v == "overlay" {
+                        match browser_linux::ensure_overlay(&w) {
+                            Ok(_) => eprintln!("[browser] overlay hotový (bez webview)"),
+                            Err(e) => eprintln!("[browser] overlay zlyhal: {e}"),
+                        }
+                    } else {
+                        let data_dir = app.state::<AppState>().data_dir.clone();
+                        if let Err(e) = browser_linux::poc(&w, &data_dir) {
+                            eprintln!("[browser] POC zlyhalo: {e}");
+                        }
+                    }
+                }
+            }
             Ok(())
         });
 
@@ -218,6 +239,13 @@ pub fn run() {
             clone::profile_clone,
             app_open,
             app_quit,
+            browser::browser_create,
+            browser::browser_layout,
+            browser::browser_navigate,
+            browser::browser_action,
+            browser::browser_close,
+            browser::browser_suspend,
+            browser::browser_state,
         ])
         .run(context)
         .expect("error while running tauri application");

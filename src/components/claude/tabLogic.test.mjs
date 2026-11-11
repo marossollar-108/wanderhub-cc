@@ -124,3 +124,29 @@ test('farba tabu zo skupiny a čitateľné písmo', async () => {
   // každá farba z výberu dostane čierne alebo biele písmo
   TAB_COLORS.filter((c) => c.value).forEach((c) => assert.ok(readableText(c.value)));
 });
+
+test('odkaz z terminálu: prehliadač vedľa zdroja, aj bez skupiny', async () => {
+  const { withLinkSplit, visiblePanes } = await import('./tabLogic.js');
+  const state = {
+    tabs: [
+      { id: 'a', label: 'A', groupId: null },
+      { id: 'b', label: 'B', groupId: 'g' },
+      { id: 'c', label: 'C', groupId: 'g' },
+      { id: 'n', kind: 'browser', label: 'Prehliadač', groupId: null },
+    ],
+    groups: [{ id: 'g', name: 'G', color: null, collapsed: false, split: ['b', 'c'] }],
+  };
+  // zdroj v skupine: browser sa pridá do nej, split obsahuje zdroj aj browser
+  const s = withLinkSplit(state, 'b', 'n');
+  assert.equal(s.tabs.find((t) => t.id === 'n').groupId, 'g');
+  assert.ok(s.groups[0].split.includes('b'));
+  assert.ok(s.groups[0].split.includes('n'));
+
+  // zdroj bez skupiny: vznikne skupina so zdrojom aj browserom, split [zdroj, browser]
+  const loose = { tabs: state.tabs.map((t) => (t.groupId ? { ...t, groupId: null } : t)), groups: [] };
+  const s2 = withLinkSplit(loose, 'a', 'n');
+  assert.equal(s2.groups.length, 1);
+  assert.deepEqual(s2.groups[0].split, ['a', 'n']);
+  assert.equal(s2.tabs.find((t) => t.id === 'n').groupId, s2.groups[0].id);
+  assert.deepEqual(visiblePanes(s2.tabs, s2.groups, 'a'), ['a', 'n']);
+});

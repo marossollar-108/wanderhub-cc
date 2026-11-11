@@ -42,6 +42,7 @@ export default function TerminalView({
   onSessionId,
   registerApi,
   onLoginDone,
+  onOpenUrl,
 }) {
   const wrapRef = useRef(null);
   const containerRef = useRef(null);
@@ -60,6 +61,9 @@ export default function TerminalView({
   themeRef.current = theme;
   const zoomRef = useRef(fontZoom);
   zoomRef.current = fontZoom;
+  // drží najnovší handler odkazov; xterm addon sa registruje raz pri vytvorení
+  const onOpenUrlRef = useRef(onOpenUrl);
+  onOpenUrlRef.current = onOpenUrl;
   const restoreRef = useRef(restoreSessions);
   restoreRef.current = restoreSessions;
   const shownRef = useRef(shown);
@@ -118,8 +122,9 @@ export default function TerminalView({
     const inst = instRef.current;
     if (!inst) return;
     const t = tabRef.current;
-    const launcher = t.kind === 'login' ? null : t.launcher || null;
-    const kind = t.kind === 'login' ? 'login' : launcher ? 'launcher' : 'claude';
+    const isShell = t.kind === 'shell';
+    const launcher = t.kind === 'login' || isShell ? null : t.launcher || null;
+    const kind = t.kind === 'login' ? 'login' : isShell ? 'shell' : launcher ? 'launcher' : 'claude';
     setError(null);
     setExitCode(null);
     ptyIdRef.current = null;
@@ -130,12 +135,18 @@ export default function TerminalView({
       // skrytý kontajner – ostanú predvolené rozmery
     }
     // Pri vypnutom „obnoviť sessiony“ sa pri prvom spustení po štarte začína nová session
-    // Spúšťač si pokračovanie rieši sám – sessionId sa neposiela
+    // Spúšťač si pokračovanie rieši sám – sessionId sa neposiela. Shell je čistý lokálny
+    // terminál, ten pokračovanie nepozná – nový shell sa spustí vždy.
     const sessionId =
-      kind === 'login' || kind === 'launcher' ? null : firstSpawnRef.current && !restoreRef.current ? null : sessionIdRef.current;
+      kind === 'login' || kind === 'launcher' || kind === 'shell'
+        ? null
+        : firstSpawnRef.current && !restoreRef.current
+          ? null
+          : sessionIdRef.current;
     firstSpawnRef.current = false;
     try {
-      const opts = { tabId: t.id, kind, folder: t.folder || '', cols: inst.term.cols, rows: inst.term.rows, sessionId };
+      const opts = { tabId: t.id, kind, folder: t.folder || '', cols: inst.term.cols, rows: inst.term.rows };
+      if (kind !== 'shell') opts.sessionId = sessionId;
       if (kind === 'claude') opts.appearance = themeRef.current.appearance;
       if (kind === 'launcher') {
         opts.launcher = launcher;
@@ -175,9 +186,16 @@ export default function TerminalView({
   useEffect(() => {
     if (!activated) return undefined;
     const container = containerRef.current;
-    const inst = createTerminal(container, themeRef.current, zoomRef.current);
+    const inst = createTerminal(
+      container,
+      themeRef.current,
+      zoomRef.current,
+      onOpenUrlRef.current ? (uri, ev) => onOpenUrlRef.current(uri, ev) : null,
+    );
     instRef.current = inst;
     const { term } = inst;
+    // shell je obyčajný terminál – obrázok zo schránky nemá komu odovzdať
+    const shell = tabRef.current.kind === 'shell';
 
     const running = () => ptyIdRef.current && phaseRef.current === 'running';
     // titulok od claude = či práve pracuje (aktualizácia čaká, kým nedokončí)
@@ -195,13 +213,14 @@ export default function TerminalView({
     });
 
     const imagePaste = () => {
+      if (shell) return; // \x16 by shellu poslal len smeti
       if (running()) pasteImage(ptyIdRef.current);
     };
     // Linux: Ctrl+Shift+V – obrázok → \x16, inak text v bracketed paste, prázdna schránka = nič
     const linuxPaste = async () => {
       if (!running()) return;
       try {
-        if (await clipboardHasImage()) {
+        if (!shell && (await clipboardHasImage())) {
           imagePaste();
           return;
         }
@@ -279,6 +298,8 @@ export default function TerminalView({
           Array.from(cd.files || []).some((f) => f.type.startsWith('image/')));
       const text = cd ? cd.getData('text/plain') : '';
       if (hasImage) {
+        // shell obrázok nepozná – keď je pri ňom aj text, nechá ho vložiť xterm sám
+        if (shell && text) return;
         ev.preventDefault();
         ev.stopPropagation();
         imagePaste();
@@ -286,9 +307,11 @@ export default function TerminalView({
         // prázdny text: xterm by aj tak nič nevložil; skús, či v schránke nie je obrázok
         ev.preventDefault();
         ev.stopPropagation();
-        clipboardHasImage()
-          .then((yes) => yes && imagePaste())
-          .catch(() => {});
+        if (!shell) {
+          clipboardHasImage()
+            .then((yes) => yes && imagePaste())
+            .catch(() => {});
+        }
       }
     };
     container.addEventListener('paste', onPaste, true);
@@ -351,6 +374,7 @@ export default function TerminalView({
   const ended = phase === 'ended';
   const failed = phase === 'error';
   const isLogin = tab.kind === 'login';
+  const isShell = tab.kind === 'shell';
   const restart = () => {
     instRef.current?.term.write('\r\n');
     start();
@@ -406,7 +430,17 @@ export default function TerminalView({
       {(failed || (ended && !(isLogin && exitCode === 0))) && (
         <div className="claude-overlay">
           <div className="claude-overlay-card">
-            <strong>{failed ? 'Session sa nespustila' : isLogin ? 'Prihlásenie sa nepodarilo' : 'Session skončila'}</strong>
+            <strong>
+              {failed
+                ? isShell
+                  ? 'Terminál sa nespustil'
+                  : 'Session sa nespustila'
+                : isLogin
+                  ? 'Prihlásenie sa nepodarilo'
+                  : isShell
+                    ? 'Terminál skončil'
+                    : 'Session skončila'}
+            </strong>
             {failed && <p className="claude-overlay-error">{error}</p>}
             {ended && exitCode != null && <p className="claude-overlay-sub">Kód ukončenia: {exitCode}</p>}
             <button className="claude-btn primary" onClick={restart}>

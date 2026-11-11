@@ -1,0 +1,219 @@
+/* Vstavaný prehliadač: lišta sheetov, adresný riadok a miesto pre natívny webview.
+   Farby len z tokenov v global.css (svetlá aj tmavá téma). */
+
+.browser-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.browser-pane.hidden {
+  display: none;
+}
+
+/* --- lišta sheetov (Chrome štýl) --- */
+.browser-sheetbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+  height: 34px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.browser-sheetbar::-webkit-scrollbar {
+  display: none;
+}
+
+.browser-sheet {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 200px;
+  height: 27px;
+  padding: 0 3px 0 10px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.browser-sheet:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.browser-sheet.active {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.browser-sheet-title {
+  min-width: 0;
+  max-width: 170px;
+  padding: 0;
+  border: none;
+  background: none;
+  overflow: hidden;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.browser-sheet-close,
+.browser-sheet-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1;
+  cursor: default;
+}
+
+.browser-sheet-close:hover,
+.browser-sheet-add:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+.browser-sheet-add {
+  align-self: center;
+  margin-left: 2px;
+  font-size: 16px;
+}
+
+/* --- adresný riadok a navigácia --- */
+.browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 36px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.browser-nav {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1;
+  cursor: default;
+}
+
+.browser-nav:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.browser-nav:disabled {
+  opacity: 0.35;
+}
+
+.browser-addr {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+  user-select: text;
+}
+
+.browser-addr::placeholder {
+  color: var(--text-muted);
+}
+
+.browser-addr:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+/* --- plocha pre natívny webview --- */
+.browser-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* lokálna „nová karta“ — webview sa pre prázdnu URL nevytvára */
+.browser-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.browser-unsupported {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.browser-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: browser-spin 0.7s linear infinite;
+}
+
+@keyframes browser-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

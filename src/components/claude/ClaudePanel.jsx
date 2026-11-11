@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { ptyKill, ptyWrite } from '../../api.js';
 import { isLinux, matchShortcut, tabShortcutIndex, shortcutLabel } from '../../platform.js';
 import { useAppState, updateState, getState } from '../../store.js';
@@ -10,6 +11,7 @@ import TabBar, { FontZoom } from './TabBar.jsx';
 import TerminalView from './TerminalView.jsx';
 import TemplateBar from './TemplateBar.jsx';
 import NewTabDialog from './NewTabDialog.jsx';
+import BrowserPane from '../browser/BrowserPane.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import LauncherArgsDialog from './LauncherArgsDialog.jsx';
 import Toast from './Toast.jsx';
@@ -27,6 +29,7 @@ import {
   withTabs,
   withFolderTheme,
   withGroupSplit,
+  withLinkSplit,
   withPinned,
   withTabSplit,
 } from './tabLogic.js';
@@ -120,6 +123,59 @@ export default function ClaudePanel({ isVisible }) {
     setActiveId(id);
     setDialog(null);
   };
+
+  const createShellTab = ({ folder, label, color }) => {
+    const id = newId('tab');
+    const tab = { id, kind: 'shell', label, color: color || null, folder: folder || '', groupId: null };
+    updateState((s) => ({ ...s, activeTabId: id, tabs: [...s.tabs, tab] }));
+    setActiveId(id);
+    setDialog(null);
+  };
+
+  // Vstavaný prehliadač: tab so sheetmi. S `sourceTabId` sa ukáže vedľa zdroja
+  // (odkaz z terminálu), inak ako bežný nový tab.
+  const createBrowserTab = ({ url = '', sourceTabId = null } = {}) => {
+    // vstavaný prehliadač zatiaľ existuje len na Linuxe
+    if (!isLinux) {
+      showToast('Vstavaný prehliadač je zatiaľ len na Linuxe.');
+      return;
+    }
+    const id = newId('tab');
+    const sheetId = newId('sheet');
+    const tab = {
+      id,
+      kind: 'browser',
+      label: 'Prehliadač',
+      color: null,
+      groupId: null,
+      browser: { sheets: [{ id: sheetId, url, title: '' }], activeSheetId: sheetId },
+    };
+    updateState((s) => {
+      let next = withTabs({ ...s, activeTabId: id, tabs: [...s.tabs, tab] });
+      if (sourceTabId) next = withLinkSplit(next, sourceTabId, id);
+      return { ...next, activeTabId: id };
+    });
+    setActiveId(id);
+    setDialog(null);
+  };
+
+  const updateBrowserTab = useCallback((nextTab) => {
+    updateState((s) => ({
+      ...s,
+      tabs: s.tabs.map((t) => (t.id === nextTab.id ? nextTab : t)),
+    }));
+  }, []);
+
+  // odkaz z terminálu: Cmd/Ctrl+klik = systémový, inak vstavaný prehliadač vedľa terminálu
+  const openTerminalLink = useCallback((uri, event, sourceTabId = null) => {
+    // modifikátor alebo platforma bez vstavaného prehliadača = systémový prehliadač
+    if (event?.metaKey || event?.ctrlKey || !isLinux) {
+      openUrl(uri).catch(() => {});
+      return;
+    }
+    // zdrojom je panel, v ktorom sa na odkaz kliklo (pri „vedľa seba“ nemusí byť aktívny)
+    createBrowserTab({ url: uri, sourceTabId: sourceTabId || live.current.activeId });
+  }, []);
 
   const createLauncherTab = (launcher, args) => {
     const id = newId('tab');
@@ -242,6 +298,7 @@ export default function ClaudePanel({ isVisible }) {
     select,
     close: requestClose,
     newTab: () => setDialog({ type: 'new' }),
+    newBrowser: () => createBrowserTab(),
     renameTab: (id, label) => label.trim() && patchTab(id, { label: label.trim() }),
     setTabColor: (id, color) => patchTab(id, { color }),
     setTabTheme: (id, themeId) => {
@@ -404,26 +461,54 @@ export default function ClaudePanel({ isVisible }) {
         )}
 
       <div className="claude-terms">
-        {tabs.map((t) => (
-          <TerminalView
-            key={t.id}
-            tab={t}
-            shown={panes.includes(t.id)}
-            focused={t.id === activeId}
-            pane={panes.length > 1 ? { index: panes.indexOf(t.id), count: panes.length } : null}
-            onActivate={select}
-            theme={resolveTabTheme({ terminalThemes: customThemes, settings }, t)}
-            fontZoom={settings.fontZoom}
-            restoreSessions={settings.restoreSessions}
-            onRuntime={onRuntime}
-            onSessionId={onSessionId}
-            registerApi={registerApi}
-            onLoginDone={(id) => {
-              doClose(id);
-              setDialog({ type: 'new' });
-            }}
-          />
-        ))}
+        {tabs.map((t) => {
+          // prehliadač sedí v rovnakom obale ako terminál, inak by pri „vedľa seba“
+          // natívne webview prekrylo susednú polovicu
+          if (t.kind === 'browser') {
+            const pane = panes.length > 1 ? { index: panes.indexOf(t.id), count: panes.length } : null;
+            return (
+              <div
+                key={t.id}
+                className={`claude-term-wrap${panes.includes(t.id) ? '' : ' hidden'}${pane ? ' pane' : ''}${
+                  pane?.index === 0 ? ' first' : ''
+                }${pane && t.id === activeId ? ' focused' : ''}`}
+                style={pane ? { left: `${(pane.index * 100) / pane.count}%`, width: `${100 / pane.count}%` } : undefined}
+                onPointerDownCapture={() => pane && t.id !== activeId && select(t.id)}
+              >
+                <BrowserPane
+                  tab={t}
+                  hidden={!panes.includes(t.id)}
+                  suspended={Boolean(dialog)}
+                  supported={isLinux}
+                  onChangeTab={updateBrowserTab}
+                  onCloseTab={() => requestClose(t.id)}
+                  onToast={showToast}
+                />
+              </div>
+            );
+          }
+          return (
+            <TerminalView
+              key={t.id}
+              tab={t}
+              shown={panes.includes(t.id)}
+              focused={t.id === activeId}
+              pane={panes.length > 1 ? { index: panes.indexOf(t.id), count: panes.length } : null}
+              onActivate={select}
+              theme={resolveTabTheme({ terminalThemes: customThemes, settings }, t)}
+              fontZoom={settings.fontZoom}
+              restoreSessions={settings.restoreSessions}
+              onRuntime={onRuntime}
+              onSessionId={onSessionId}
+              registerApi={registerApi}
+              onOpenUrl={(uri, ev) => openTerminalLink(uri, ev, t.id)}
+              onLoginDone={(id) => {
+                doClose(id);
+                setDialog({ type: 'new' });
+              }}
+            />
+          );
+        })}
         {tabs.length === 0 && (
           <div className="claude-empty">
             <button className="claude-btn big primary" onClick={() => setDialog({ type: 'new' })}>
@@ -450,6 +535,7 @@ export default function ClaudePanel({ isVisible }) {
           folderThemes={folderThemes}
           onCreate={createTab}
           onCreateLauncher={createLauncherTab}
+          onCreateShell={createShellTab}
           onCancel={() => setDialog(null)}
         />
       )}

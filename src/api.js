@@ -31,6 +31,20 @@ export const ptyWrite = (ptyId, data) => invoke('pty_write', { ptyId, data });
 export const ptyResize = (ptyId, cols, rows) => invoke('pty_resize', { ptyId, cols, rows });
 export const ptyKill = (ptyId) => invoke('pty_kill', { ptyId });
 
+// --- vstavaný prehliadač (Linux) ---
+/** Vytvorí webview; `x, y, w, h` sú CSS px relatívne k obsahovej ploche okna. */
+export const browserCreate = (label, url, x, y, w, h) => invoke('browser_create', { label, url, x, y, w, h });
+/** `items` = [{ label, x, y, w, h, visible }] — poloha a viditeľnosť webview. */
+export const browserLayout = (items) => invoke('browser_layout', { items });
+export const browserNavigate = (label, url) => invoke('browser_navigate', { label, url });
+/** `action` = 'back' | 'forward' | 'reload' | 'stop' | 'zoom'; `value` len pri zoom (krok). */
+export const browserAction = (label, action, value) => invoke('browser_action', { label, action, value });
+export const browserClose = (label) => invoke('browser_close', { label });
+/** Skryje/zobrazí všetky webview (modál, Nastavenia). */
+export const browserSuspend = (suspended) => invoke('browser_suspend', { suspended });
+/** Vráti [{ label, url, title, loading }] pre zadané labely. */
+export const browserState = (labels) => invoke('browser_state', { labels });
+
 // --- schránka ---
 export const clipboardHasImage = () => invoke('clipboard_has_image');
 export const clipboardReadText = () => invoke('clipboard_read_text');
@@ -63,3 +77,7 @@ export const updateRestart = () => invoke('update_restart');
 // --- eventy z Rustu (vracajú Promise<unlisten>) ---
 export const onPtyExit = (cb) => listen('pty-exit', (e) => cb(e.payload));
 export const onCloseRequested = (cb) => listen('close-requested', (e) => cb(e.payload));
+export const onBrowserState = (cb) => listen('browser-state', (e) => cb(e.payload));
+export const onBrowserNewWindow = (cb) => listen('browser-new-window', (e) => cb(e.payload));
+export const onBrowserDownload = (cb) => listen('browser-download', (e) => cb(e.payload));
+export const onBrowserExternal = (cb) => listen('browser-external', (e) => cb(e.payload));
