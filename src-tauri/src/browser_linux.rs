@@ -22,6 +22,8 @@ use wry::{NewWindowResponse, PageLoadEvent, Rect, WebView, WebViewBuilder, WebVi
 struct BrowserView {
     webview: WebView,
     widget: gtk::Widget,
+    /// Vlastná vrstva (Fixed) jedného webview — polohu drží overlay podľa marginov.
+    container: gtk::Fixed,
     zoom: f64,
     /// Posledná požiadavka z frontendu; pri `browser_suspend` sa schová a potom vráti.
     visible: bool,
@@ -35,7 +37,7 @@ struct Info {
 }
 
 thread_local! {
-    static LAYER: RefCell<Option<gtk::Fixed>> = const { RefCell::new(None) };
+    static LAYER: RefCell<Option<gtk::Overlay>> = const { RefCell::new(None) };
     static CONTEXT: RefCell<Option<wry::WebContext>> = const { RefCell::new(None) };
     static VIEWS: RefCell<HashMap<String, BrowserView>> = RefCell::new(HashMap::new());
     static SUSPENDED: Cell<bool> = const { Cell::new(false) };
@@ -97,8 +99,8 @@ fn download_path(url: &str) -> PathBuf {
     path
 }
 
-/// Vloží `GtkOverlay` + `GtkFixed` nad hlavné webview. Robí sa raz; musí bežať na GTK vlákne.
-pub fn ensure_overlay(window: &tauri::WebviewWindow) -> Result<gtk::Fixed, String> {
+/// Vloží `GtkOverlay` nad hlavné webview. Robí sa raz; musí bežať na GTK vlákne.
+pub fn ensure_overlay(window: &tauri::WebviewWindow) -> Result<gtk::Overlay, String> {
     if let Some(layer) = LAYER.with(|l| l.borrow().clone()) {
         return Ok(layer);
     }
@@ -109,24 +111,10 @@ pub fn ensure_overlay(window: &tauri::WebviewWindow) -> Result<gtk::Fixed, Strin
     gtk_window.remove(&vbox);
     let overlay = gtk::Overlay::new();
     overlay.add(&vbox);
-    let fixed = gtk::Fixed::new();
-    fixed.set_halign(gtk::Align::Fill);
-    fixed.set_valign(gtk::Align::Fill);
-    overlay.add_overlay(&fixed);
-    // vrstva musí prepúšťať vstup mimo webview — inak by prekryla hlavné webview
-    // a do appky by nešli kliknutia ani klávesy
-    overlay.set_overlay_pass_through(&fixed, true);
-    // prekrytie nemá prirodzenú veľkosť; držíme ho na veľkosti okna
-    let fixed_for_alloc = fixed.clone();
-    overlay.connect_size_allocate(move |_, alloc| {
-        fixed_for_alloc.set_size_request(alloc.width(), alloc.height());
-    });
     gtk_window.add(&overlay);
     overlay.show_all();
-    let alloc = overlay.allocation();
-    fixed.set_size_request(alloc.width(), alloc.height());
-    LAYER.with(|l| *l.borrow_mut() = Some(fixed.clone()));
-    Ok(fixed)
+    LAYER.with(|l| *l.borrow_mut() = Some(overlay.clone()));
+    Ok(overlay)
 }
 
 fn ensure_context(data_dir: &Path) -> Result<(), String> {
@@ -140,16 +128,17 @@ fn ensure_context(data_dir: &Path) -> Result<(), String> {
     })
 }
 
-fn apply_bounds(view: &BrowserView, layer: &gtk::Fixed, x: i32, y: i32, w: i32, h: i32) {
-    // WebKitWebView má vlastné GdkWindow; samotné put/move mu alokáciu nezmení
-    layer.remove(&view.widget);
-    layer.put(&view.widget, x, y);
+fn apply_bounds(view: &BrowserView, x: i32, y: i32, w: i32, h: i32) {
+    // každé webview je samostatné prekrytie; polohu určujú marginy vrstvy, veľkosť size request
+    view.container.set_margin_start(x);
+    view.container.set_margin_top(y);
+    view.container.set_size_request(w, h);
+    // WebKitWebView má vlastné GdkWindow; samotný size request mu alokáciu nezmení
     view.widget.set_size_request(w, h);
-    view.widget.size_allocate(&gtk::Allocation::new(x, y, w, h));
-    view.widget.show_all();
-    layer.queue_resize();
+    view.widget.size_allocate(&gtk::Allocation::new(0, 0, w, h));
+    view.container.queue_resize();
     view.widget.queue_draw();
-    layer.queue_draw();
+    view.container.queue_draw();
 }
 
 /// Vytvorí webview prehliadača (GTK vlákno). `url` musí byť http(s)/file.
@@ -171,9 +160,10 @@ fn create_view(app: &AppHandle, label: &str, url: &str, data_dir: &Path) -> Resu
     let app_dl_done = app.clone();
     let label_dl_done = label.to_string();
 
-    let (webview, widget) = CONTEXT.with(|c| -> Result<(WebView, gtk::Widget), String> {
+    let (webview, widget, container) = CONTEXT.with(|c| -> Result<(WebView, gtk::Widget, gtk::Fixed), String> {
         let mut ctx = c.borrow_mut();
         let context = ctx.as_mut().ok_or("Webview kontext nie je pripravený.")?;
+        let container = gtk::Fixed::new();
         let builder = WebViewBuilder::new_with_web_context(context)
             .with_url(url)
             .with_bounds(rect(0, 0, 1, 1))
@@ -229,18 +219,31 @@ fn create_view(app: &AppHandle, label: &str, url: &str, data_dir: &Path) -> Resu
                     }),
                 );
             });
-        let webview = builder.build_gtk(&layer).map_err(|e| e.to_string())?;
-        let widget = layer.children().pop().ok_or("Webview sa nepodarilo vložiť do vrstvy.")?;
-        Ok((webview, widget))
+        let webview = builder.build_gtk(&container).map_err(|e| e.to_string())?;
+        let widget = container.children().pop().ok_or("Webview sa nepodarilo vložiť do vrstvy.")?;
+        Ok((webview, widget, container))
     })?;
     widget.set_size_request(1, 1);
-    widget.show_all();
+    // klik do stránky musí dať klávesnicový fokus natívnemu webview — inak sa do
+    // formulára nedá písať (klávesy ostávajú v hlavnom webview appky)
+    widget.set_can_focus(true);
+    let focus_widget = widget.clone();
+    widget.connect_button_press_event(move |_, _| {
+        focus_widget.grab_focus();
+        gtk::glib::Propagation::Proceed
+    });
+    container.set_halign(gtk::Align::Start);
+    container.set_valign(gtk::Align::Start);
+    container.set_size_request(1, 1);
+    // každé webview je samostatné prekrytie — mimo jeho obdĺžnika ide vstup do appky
+    layer.add_overlay(&container);
+    container.show_all();
 
     info_map().lock().unwrap().entry(label.to_string()).or_default();
     VIEWS.with(|v| {
         v.borrow_mut().insert(
             label.to_string(),
-            BrowserView { webview, widget, zoom: 1.0, visible: false },
+            BrowserView { webview, widget, container, zoom: 1.0, visible: false },
         );
     });
     start_poller(app);
@@ -310,14 +313,13 @@ pub async fn create(app: AppHandle, label: String, url: String, x: i32, y: i32, 
 }
 
 fn arrange(label: &str, x: i32, y: i32, w: i32, h: i32, visible: bool) -> Result<(), String> {
-    let layer = LAYER.with(|l| l.borrow().clone()).ok_or("Vrstva prehliadača nie je pripravená.")?;
     let suspended = SUSPENDED.with(|s| s.get());
     VIEWS.with(|v| {
         let mut views = v.borrow_mut();
         let view = views.get_mut(label).ok_or("Webview neexistuje.")?;
-        apply_bounds(view, &layer, x, y, w, h);
+        apply_bounds(view, x, y, w, h);
         view.visible = visible;
-        view.widget.set_visible(visible && !suspended);
+        view.container.set_visible(visible && !suspended);
         Ok(())
     })
 }
@@ -367,10 +369,10 @@ pub async fn close(app: AppHandle, label: String) -> Result<(), String> {
     run_on_main(&app, move || {
         VIEWS.with(|v| {
             if let Some(view) = v.borrow_mut().remove(&label) {
-                view.widget.set_visible(false);
+                view.container.set_visible(false);
                 // GTK3: destroy je unsafe (volanie musí byť na GTK vlákne — to tu platí)
                 unsafe {
-                    view.widget.destroy();
+                    view.container.destroy();
                 }
             }
         });
@@ -384,7 +386,7 @@ pub async fn suspend(app: AppHandle, suspended: bool) -> Result<(), String> {
         SUSPENDED.with(|s| s.set(suspended));
         VIEWS.with(|v| {
             for view in v.borrow().values() {
-                view.widget.set_visible(!suspended && view.visible);
+                view.container.set_visible(!suspended && view.visible);
             }
         });
         Ok(())

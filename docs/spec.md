@@ -418,10 +418,12 @@ pripnúť aj ťahať. **Sheety** sú taby vo vnútri panela (Chrome štýl): li�
 adresný riadok, späť/vpred/reload. `url: ""` = lokálna nová karta (webview sa nevytvára).
 
 **Technicky:** Tauri na Linuxe vkladá child webview do `GtkBox`, kde sa pozicovať nedá.
-Appka si preto okno raz prebalí: hlavné webview presunie do `GtkOverlay` a navrch pridá
-`GtkFixed`; webview prehliadača vytvára priamo cez `wry` do tohto `GtkFixed`
-(`src-tauri/src/browser_linux.rs`). Súradnice sú CSS px relatívne k obsahovej ploche okna.
-Jeden sheet = jedno webview s labelom `bw-<tabId>-<sheetId>`.
+Appka si preto okno raz prebalí: obsah okna presunie do `GtkOverlay` a každé webview
+prehliadača je samostatné prekrytie (`GtkFixed`) — polohu určujú marginy vrstvy, veľkosť
+size request; mimo jeho obdĺžnika ide vstup do appky. Webview vytvára priamo `wry`
+(`src-tauri/src/browser_linux.rs`) a klik do stránky mu explicitne berie klávesnicový
+fokus, aby sa dalo písať do formulárov. Súradnice sú CSS px relatívne k obsahovej ploche
+okna. Jeden sheet = jedno webview s labelom `bw-<tabId>-<sheetId>`.
 
 - Odkaz z terminálu → nový browser tab **vedľa** zdrojového terminálu (`withLinkSplit`:
   zdroj aj browser v skupine, `group.split` obsahuje oba). Cmd/Ctrl+klik → systémový prehliadač.
