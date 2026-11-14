@@ -4,7 +4,8 @@ Osekaná sestra WanderHUB (`~/Documents/GitHub/wander-hub`): **Claude Code sessi
 čistý lokálny terminál + nastavenia**. Žiadny Consult, sync, logy. Vstavaný prehliadač
 sa pripravuje (priorita: Linux).
 
-Jedna nainštalovaná `.app` = jeden **profil** = jedno predplatné (alebo API kľúč, alebo DeepSeek).
+Jedna nainštalovaná `.app` = jeden **profil** = jedno predplatné (alebo API kľúč,
+alebo DeepSeek, alebo Grok).
 Na jednom Macu beží naraz viac appiek (`WanderHUB CC.app`, `CC Firma.app`, …), každá
 s vlastným prihlásením, menom a farbou v Docku.
 
@@ -34,7 +35,7 @@ spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
 
 - Runtime: `profile.json` v `resource_dir()` (= `Contents/Resources/` v .app).
   Chýba → `{ "id": "main", "name": "Hlavný", "color": "#EB002F" }`. Voliteľné pole
-  `accountMode` určí režim účtu, s ktorým klon začína (DeepSeek klon).
+  `accountMode` určí režim účtu, s ktorým klon začína (DeepSeek/Grok klon).
 - Dátový priečinok profilu: `<app_data_dir>/profiles/<id>/`
   (= `~/Library/Application Support/com.wanderhub.cc/profiles/<id>/`; identifier
   v `tauri.conf.json` je pre všetky kópie rovnaký `com.wanderhub.cc`, takže priečinok
@@ -43,18 +44,20 @@ spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
   - `.secure.json` (práva 0600) — `{ pinHash, accountMode, failedAttempts, lockedUntil }`
   - `claude/` — `CLAUDE_CONFIG_DIR` pre režimy `subscription` a `apiKey`
   - `claude-deepseek/` — `CLAUDE_CONFIG_DIR` pre režim `deepseek`
+  - `claude-grok/` — `CLAUDE_CONFIG_DIR` pre režim `grok`
   - `paste/` — obrázky z clipboardu (záložná cesta, viď Terminál)
 - Meno appky = `CC <name>`, rovnaké ako v Docku a v ponuke aplikácií. Je v titulku okna
   (nastaví ho Rust hneď pri štarte) a v hornej lište ako štítok vo farbe profilu; v režime
-  `deepseek` za ním ide model (titulok `CC <name> · <model>`, v lište druhý štítok).
+  `deepseek`/`grok` za ním ide model (titulok `CC <name> · <model>`, v lište druhý štítok).
   Farba profilu = CSS premenná `--accent`, písmo na nej `--accent-text` (`readableText`).
   Horná hrana okna je 4 px pás vo farbe profilu.
 
 ### Klonovanie profilu (`profile_clone`) — „Vytvoriť klon appky“
 
-Typ klonu: `claude` (ďalšie predplatné, default) alebo `deepseek`. DeepSeek klon má v
-`profile.json` `"accountMode": "deepseek"` a kľúč z formulára (voliteľný) sa uloží do
-Keychainu pod id nového profilu ako posledný krok; keď zlyhá, klon sa zmaže.
+Typ klonu: `claude` (ďalšie predplatné, default), `deepseek` alebo `grok`. Klon
+DeepSeek/Grok má v `profile.json` `"accountMode": "deepseek"` / `"grok"` a kľúč
+z formulára (voliteľný) sa uloží do Keychainu pod id nového profilu ako posledný krok;
+keď zlyhá, klon sa zmaže.
 
 1. Zisti cestu k vlastnej `.app` (z `current_exe()`: `…/X.app/Contents/MacOS/bin` →
    o 3 úrovne vyššie). Ak appka nebeží z `.app` → chyba
@@ -82,22 +85,23 @@ Keychainu pod id nového profilu ako posledný krok; keď zlyhá, klon sa zmaže
 | `subscription` | `<data>/claude` | nie | klony |
 | `apiKey` | `<data>/claude` | `ANTHROPIC_API_KEY` z Keychainu | — |
 | `deepseek` | `<data>/claude-deepseek` | `ANTHROPIC_AUTH_TOKEN` z Keychainu | DeepSeek klon |
+| `grok` | `<data>/claude-grok` | `ANTHROPIC_AUTH_TOKEN` z Keychainu | Grok klon |
 
-- Pri prvom spustení session v režime `subscription`/`apiKey`/`deepseek` vytvor `<data>/claude/`
-  (`deepseek`: `<data>/claude-deepseek/`)
+- Pri prvom spustení session v režime `subscription`/`apiKey`/`deepseek`/`grok` vytvor `<data>/claude/`
+  (`deepseek`: `<data>/claude-deepseek/`, `grok`: `<data>/claude-grok/`)
   a ak je `settings.shareClaudeSetup` (default `true`), **symlinky** z `~/.claude`
   na: `CLAUDE.md`, `rules`, `skills`, `agents`, `commands`, `hooks`, `settings.json`,
   `statusline-usage.js`, `themes`, `plugins`, `projects`. Symlink len ak zdroj
   existuje a cieľ ešte neexistuje (nič neprepisuj). **Nikdy** nesymlinkuj
   `.claude.json`, `.credentials.json`, `sessions`, `session-env`, `todos`,
-  `history.jsonl`, `statsig`, `cache` — to je to, čo účty oddeľuje. Režim `deepseek`
-  nedostane ani `projects` (prepisy sessionov a pamäť projektov by odišli na jeho servery);
-  preto má vlastný priečinok, aj keď klon už mal `claude/projects`. `settings.json` dostane
-  namiesto symlinku kópiu obnovovanú pri každom spustení, bez `env`, `apiKeyHelper` a `model`:
-  tie by prebili smerovanie a `/model` by cez symlink zapísal model DeepSeeku do
-  `~/.claude/settings.json` všetkým bežným session.
+  `history.jsonl`, `statsig`, `cache` — to je to, čo účty oddeľuje. Režimy `deepseek`
+  a `grok` nedostanú ani `projects` (prepisy sessionov a pamäť projektov by odišli na ich
+  servery); preto majú vlastné priečinky, aj keď klon už mal `claude/projects`.
+  `settings.json` dostanú namiesto symlinku kópiu obnovovanú pri každom spustení, bez `env`,
+  `apiKeyHelper` a `model`: tie by prebili smerovanie a `/model` by cez symlink zapísal ich
+  model do `~/.claude/settings.json` všetkým bežným session.
 - API kľúč: Keychain, service `wanderhub-cc`, account `<profileId>-api-key`, DeepSeek
-  `<profileId>-deepseek-key`. Nikdy do `state.json` ani do logu.
+  `<profileId>-deepseek-key`, Grok `<profileId>-grok-key`. Nikdy do `state.json` ani do logu.
 - Prihlásenie: nový tab druhu `login`, ktorý spustí `claude auth login` v rovnakom env.
   Po konci s kódom 0 tab ukáže „Prihlásenie hotové“ s účtom z `account_status`
   (email a plán) a ponúkne „Nová Claude session“ (zavrie login tab) alebo „Prihlásiť iný účet“.
@@ -110,6 +114,15 @@ Keychainu pod id nového profilu ako posledný krok; keď zlyhá, klon sa zmaže
   (`settings.deepseekModel`). Hlavný model dostane príponu `[1m]` (okno 1M tokenov), do API
   ide bez nej. Haiku sloty a subagenti idú vždy na `deepseek-flash`, ako v návode DeepSeeku:
   https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code
+- Režim `grok`: prihlásenie netreba, stačí xAI API kľúč s kreditom z console.x.ai —
+  SuperGrok/X Premium predplatné v Claude Code nefunguje. xAI poskytuje
+  Anthropic-kompatibilný endpoint `https://api.x.ai` (Claude Code si pripája `/v1/messages`),
+  kľúč ide v `ANTHROPIC_AUTH_TOKEN`. xAI tento endpoint označil ako **deprecated**, môže
+  prestať fungovať. Modely (`settings.grokModel`): `grok-4.7` (default, 500k kontext),
+  `grok-4.3` (1M), `grok-build-0.1` (256k); všetky sloty (opus/sonnet/haiku aj subagenti)
+  idú na zvolený model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` a autocompact okno sa nastavia
+  podľa modelu a `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` (endpoint nepozná bety).
+  Dáta odchádzajú na servery xAI.
 
 ---
 
@@ -129,32 +142,47 @@ if [ -n "$WHCC_DEEPSEEK_KEY" ]; then
   export ANTHROPIC_DEFAULT_SONNET_MODEL="$WHCC_DEEPSEEK_MODEL"
   export ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash
   export CLAUDE_CODE_EFFORT_LEVEL=max CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432 CC_NEW=1
+elif [ -n "$WHCC_GROK_KEY" ]; then
+  export ANTHROPIC_AUTH_TOKEN="$WHCC_GROK_KEY" ANTHROPIC_BASE_URL=https://api.x.ai
+  export ANTHROPIC_MODEL="$WHCC_GROK_MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$WHCC_GROK_MODEL"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="$WHCC_GROK_MODEL" ANTHROPIC_DEFAULT_HAIKU_MODEL="$WHCC_GROK_MODEL"
+  export CLAUDE_CODE_SUBAGENT_MODEL="$WHCC_GROK_MODEL"
+  export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$WHCC_GROK_CONTEXT"
+  export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$WHCC_GROK_AUTOCOMPACT"
+  export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 CC_NEW=1
 else
   case "$ANTHROPIC_BASE_URL" in
     *api.deepseek.com*)
       unset ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
       unset ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CC_NEW
       ;;
+    *api.x.ai*)
+      unset ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
+      unset ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_MAX_CONTEXT_TOKENS
+      unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS CC_NEW
+      ;;
   esac
 fi
 unset WHCC_CONFIG_DIR WHCC_API_KEY WHCC_DEEPSEEK_KEY WHCC_DEEPSEEK_MODEL
+unset WHCC_GROK_KEY WHCC_GROK_MODEL WHCC_GROK_CONTEXT WHCC_GROK_AUTOCOMPACT
 exec claude "$@"
 ```
 (`unset` až PO načítaní login profilu — keby `.zprofile` exportoval kľúč, nesmie
 prebiť predplatné. `CC_NEW=1` vypne pokračovanie v spúšťačoch: `cc-continue.sh` hľadá
-konverzácie v `~/.claude/projects`, ktoré DeepSeek nevidí, a `--continue` by zlyhal. Vetva
-`else` čistí smerovanie zdedené z DeepSeek tabu, aby bežná session neodišla na jeho servery;
-vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.)
+konverzácie v `~/.claude/projects`, ktoré DeepSeek ani Grok nevidia, a `--continue` by
+zlyhal. Vetva `else` čistí smerovanie zdedené z DeepSeek či Grok tabu, aby bežná session
+neodišla na ich servery; vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.)
 
 - Env procesu: zdedené, **bez** `ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
   CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR`; plus `WHCC_CONFIG_DIR` / `WHCC_API_KEY` /
-  `WHCC_DEEPSEEK_KEY` a `WHCC_DEEPSEEK_MODEL` podľa režimu, `TERM=xterm-256color`, `COLORTERM=truecolor`, `PATH` doplnený
+  `WHCC_DEEPSEEK_KEY` a `WHCC_DEEPSEEK_MODEL` (DeepSeek), `WHCC_GROK_KEY`, `WHCC_GROK_MODEL`,
+  `WHCC_GROK_CONTEXT` a `WHCC_GROK_AUTOCOMPACT` (Grok) podľa režimu, `TERM=xterm-256color`, `COLORTERM=truecolor`, `PATH` doplnený
   o `~/.local/bin:/opt/homebrew/bin:/usr/local/bin`, `LANG=en_US.UTF-8` ak chýba
   (appka spustená z Findera LANG nemá). `CLAUDECODE` a iné `CLAUDE_*` premenné
   **nemaž** ani nepridávaj (ochrana Claude Code proti vnoreniu ostáva).
 - Druh `claude`: args `--dangerously-skip-permissions` + session:
   ak tab má `sessionId` a v `<configDir>/projects/*/<sessionId>.jsonl` existuje súbor
-  (`configDir` = `<data>/claude`, `<data>/claude-deepseek` alebo `~/.claude`) →
+  (`configDir` = `<data>/claude`, `<data>/claude-deepseek`, `<data>/claude-grok` alebo `~/.claude`) →
   `--resume <sessionId>`; inak `--session-id <uuid>`: platné UUID tabu sa zachová (režim
   s vlastným `projects` má pod ním svoj prepis, takže tab sa po návrate do pôvodného režimu
   vráti k svojej konverzácii), chýbajúce alebo neplatné → nový UUID v4. Vráť použitý
@@ -175,7 +203,8 @@ vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.)
   - Autocompact: `autoCompactEnabled: true` v tom istom `--settings` JSON (spolu s témou)
     a env `CLAUDE_CODE_AUTO_COMPACT_WINDOW=350000` (konštanta `AUTO_COMPACT_WINDOW` v
     `pty.rs`); samotné okno autocompact nezapne. Spúšťače a `login` nie. V režime
-    `deepseek` platí 786432 z prológu (návod DeepSeeku), aj pre spúšťače, kým si ho neprepíšu.
+    `deepseek` platí 786432 z prológu (návod DeepSeeku), aj pre spúšťače, kým si ho neprepíšu;
+    v režime `grok` sa okno berie podľa modelu (393216 / 786432 / 200000).
   Dôvod: vlastná svetlá téma (napr. `custom:lamaon`, text `#14100C`) je na tmavom okne
   nečitateľná. Spúšťače (`launcher`) si tému riešia samy, `login` nič.
 - Druh `login`: args `auth login`, žiadna session.
@@ -183,7 +212,7 @@ vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.)
   absolútna cesta k existujúcemu súboru, inak `login_shell()`; args len `-l` (žiadne
   `-c`, žiadny skript). Účet sa nepripravuje (`prepare_launch` sa nevolá), kľúče sa
   nečítajú, žiadna session – `sessionId` je `""`, `resumed` `false`. Env = `build_env`
-  bez `WHCC_*`, bez `CLAUDE_CODE_AUTO_COMPACT_WINDOW` a bez DeepSeek `ANTHROPIC_*`
+  bez `WHCC_*`, bez `CLAUDE_CODE_AUTO_COMPACT_WINDOW` a bez DeepSeek/Grok `ANTHROPIC_*`
   (vlastná proxy používateľa ostáva). Po reštarte appky sa tab vráti ako nový shell.
 - `cwd` = `baseDir/folder` (`baseDir` default `~/Documents/GitHub`; prázdny folder =
   `baseDir`). Neexistujúci priečinok → chyba.
@@ -215,15 +244,15 @@ Parametre v JS sú camelCase (Tauri default).
 | `update_check` | — | `{ current, latest, ready } \| null` (Linux a macOS, viď Aktualizácia) |
 | `update_install` | — | — (pri úspechu reštart appky; chyba = text) |
 | `update_restart` | — | — (len reštart, verziu už nainštalovalo iné okno) |
-| `secure_status` | — | `{ pinSet, unlocked, accountMode, apiKeySet, deepseekKeySet, lockedSeconds }` |
+| `secure_status` | — | `{ pinSet, unlocked, accountMode, apiKeySet, deepseekKeySet, grokKeySet, lockedSeconds }` |
 | `pin_set` | `{ newPin, oldPin? }` | — (prvé nastavenie bez oldPin; PIN 4–8 číslic) |
 | `pin_unlock` | `{ pin }` | `bool` (odomkne na 15 min; 5 zlých → zámok 60 s) |
 | `pin_lock` | — | — |
 | `account_set_mode` 🔒 | `{ mode }` | — |
-| `api_key_set` 🔒 | `{ key, provider? }` (`null` = zmazať, `provider` = `anthropic` (default) \| `deepseek`) | — |
+| `api_key_set` 🔒 | `{ key, provider? }` (`null` = zmazať, `provider` = `anthropic` (default) \| `deepseek` \| `grok`) | — |
 | `account_status` 🔒 | — | `string` |
 | `account_logout` 🔒 | — | `string` |
-| `profile_clone` 🔒 | `{ name, color, provider?, apiKey? }` (`provider` = `claude` (default) \| `deepseek`) | `string` (cesta k novej .app) |
+| `profile_clone` 🔒 | `{ name, color, provider?, apiKey? }` (`provider` = `claude` (default) \| `deepseek` \| `grok`) | `string` (cesta k novej .app) |
 | `app_open` | `{ path }` | — |
 | `app_quit` | — | — |
 
@@ -247,7 +276,8 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
     restoreSessions: true,
     shareClaudeSetup: true,
     showTemplateBar: true,
-    deepseekModel: "deepseek-flash"  // režim deepseek: deepseek-flash | deepseek-v4-pro
+    deepseekModel: "deepseek-flash", // režim deepseek: deepseek-flash | deepseek-v4-pro
+    grokModel: "grok-4.7"            // režim grok: grok-4.7 | grok-4.3 | grok-build-0.1
   },
   terminalThemes: [ /* vlastné témy, tvar nižšie */ ],
   templates: [ { id, name, content, mode: "insert" | "send", color } ],

@@ -13,6 +13,7 @@ pub enum AccountMode {
     Subscription,
     ApiKey,
     DeepSeek,
+    Grok,
 }
 
 impl AccountMode {
@@ -22,6 +23,7 @@ impl AccountMode {
             "subscription" => Some(Self::Subscription),
             "apiKey" => Some(Self::ApiKey),
             "deepseek" => Some(Self::DeepSeek),
+            "grok" => Some(Self::Grok),
             _ => None,
         }
     }
@@ -31,6 +33,7 @@ impl AccountMode {
             Self::Subscription => "subscription",
             Self::ApiKey => "apiKey",
             Self::DeepSeek => "deepseek",
+            Self::Grok => "grok",
         }
     }
     /// Default: profil `main` → `main`, klony → `subscription`.
@@ -51,12 +54,13 @@ pub const NEVER_SHARED: [&str; 8] = [
     "history.jsonl", "statsig", "cache",
 ];
 
-/// Čo DeepSeek nedostane symlinkom: `projects` sú prepisy sessionov a pamäť projektov, tá by
-/// inak odišla na jeho servery v každej session. `settings.json` dostane ako kópiu.
-pub const NOT_FOR_DEEPSEEK: [&str; 2] = ["projects", "settings.json"];
+/// Čo DeepSeek ani Grok nedostanú symlinkom: `projects` sú prepisy sessionov a pamäť projektov,
+/// tá by inak odišla na ich servery v každej session. `settings.json` dostanú ako kópiu.
+pub const NOT_FOR_CLOUD: [&str; 2] = ["projects", "settings.json"];
 
-/// Kľúče z `~/.claude/settings.json`, ktoré by prebili adresu, kľúč alebo model DeepSeeku.
-const NOT_IN_DEEPSEEK_SETTINGS: [&str; 3] = ["env", "apiKeyHelper", "model"];
+/// Kľúče z `~/.claude/settings.json`, ktoré by prebili adresu, kľúč alebo model účtu s vlastnou
+/// adresou (DeepSeek, Grok).
+const NOT_IN_CLOUD_SETTINGS: [&str; 3] = ["env", "apiKeyHelper", "model"];
 
 /// Plán symlinkov `(zdroj, cieľ)`: zdroj existuje, cieľ ešte nie, zakázané a `skip` preskočené.
 /// Čistá funkcia nad súborovým systémom, nič nemení.
@@ -88,21 +92,30 @@ pub fn ensure_config_dir(dest: &Path, home_claude: &Path, share: bool, skip: &[&
     Ok(())
 }
 
-/// Nastavenia pre DeepSeek sú kópia, nie symlink: `/model` zapisuje do `settings.json` a cez
-/// symlink by všetkým bežným session nastavil model, ktorý Anthropic nepozná (overené na
-/// Claude Code 2.1.316). Kópia sa obnoví pri každom spustení, takže sleduje `~/.claude`.
-pub fn write_deepseek_settings(home_claude: &Path, dest: &Path) -> Result<(), String> {
+/// Nastavenia pre účet s vlastnou adresou sú kópia, nie symlink: `/model` zapisuje do
+/// `settings.json` a cez symlink by všetkým bežným session nastavil model, ktorý Anthropic
+/// nepozná (overené na Claude Code 2.1.316). Kópia sa obnoví pri každom spustení, takže
+/// sleduje `~/.claude`. `label` je 2. pád mena režimu do chybovej hlášky.
+fn write_stripped_settings(home_claude: &Path, dest: &Path, label: &str) -> Result<(), String> {
     let Ok(raw) = std::fs::read_to_string(home_claude.join("settings.json")) else { return Ok(()) };
     let Ok(serde_json::Value::Object(mut settings)) = serde_json::from_str::<serde_json::Value>(&raw) else {
         return Ok(());
     };
-    for key in NOT_IN_DEEPSEEK_SETTINGS {
+    for key in NOT_IN_CLOUD_SETTINGS {
         settings.remove(key);
     }
     let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     let target = dest.join("settings.json");
     let _ = std::fs::remove_file(&target); // prípadný symlink nesmie zapísať do ~/.claude
-    std::fs::write(&target, json).map_err(|e| format!("Nepodarilo sa zapísať nastavenia DeepSeeku: {e}"))
+    std::fs::write(&target, json).map_err(|e| format!("Nepodarilo sa zapísať nastavenia {label}: {e}"))
+}
+
+pub fn write_deepseek_settings(home_claude: &Path, dest: &Path) -> Result<(), String> {
+    write_stripped_settings(home_claude, dest, "DeepSeeku")
+}
+
+pub fn write_grok_settings(home_claude: &Path, dest: &Path) -> Result<(), String> {
+    write_stripped_settings(home_claude, dest, "Groku")
 }
 
 /// Nájde `<config>/projects/*/<id>.jsonl`. Id s lomkami či bodkami sa odmietne.
@@ -139,21 +152,30 @@ pub fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Pripraví účet na spustenie (vytvorí priečinok a symlinky pre subscription/apiKey/deepseek).
-/// DeepSeek má vlastný priečinok: aj prepnutý klon, ktorý už má `claude/projects`, začne bez pamäte.
+/// Pripraví účet na spustenie (vytvorí priečinok a symlinky pre subscription/apiKey/deepseek/grok).
+/// DeepSeek aj Grok majú vlastný priečinok: aj prepnutý klon, ktorý už má `claude/projects`,
+/// začne bez pamäte.
 pub fn prepare_launch(app: &AppState) -> Result<Launch, String> {
     let mode = secure::current_mode(app)?;
     let home_claude = home().join(".claude");
     if mode == AccountMode::Main {
         return Ok(Launch { mode, session_config_dir: home_claude, env_config_dir: None });
     }
-    let deepseek = mode == AccountMode::DeepSeek;
-    let dir = app.data_dir.join(if deepseek { "claude-deepseek" } else { "claude" });
-    let skip: &[&str] = if deepseek { &NOT_FOR_DEEPSEEK } else { &[] };
+    let dir = app.data_dir.join(match mode {
+        AccountMode::DeepSeek => "claude-deepseek",
+        AccountMode::Grok => "claude-grok",
+        _ => "claude",
+    });
+    let own_endpoint = matches!(mode, AccountMode::DeepSeek | AccountMode::Grok);
+    let skip: &[&str] = if own_endpoint { &NOT_FOR_CLOUD } else { &[] };
     let share = share_setup_setting(&load_state_file(&app.state_path()));
     ensure_config_dir(&dir, &home_claude, share, skip)?;
-    if deepseek && share {
-        write_deepseek_settings(&home_claude, &dir)?;
+    if own_endpoint && share {
+        match mode {
+            AccountMode::DeepSeek => write_deepseek_settings(&home_claude, &dir)?,
+            AccountMode::Grok => write_grok_settings(&home_claude, &dir)?,
+            _ => {}
+        }
     }
     Ok(Launch { mode, session_config_dir: dir.clone(), env_config_dir: Some(dir) })
 }
@@ -260,7 +282,7 @@ mod tests {
         let (src, dst) = (t.join("s"), t.join("d"));
         std::fs::create_dir_all(src.join("rules")).unwrap();
         std::fs::create_dir_all(src.join("projects")).unwrap();
-        ensure_config_dir(&dst, &src, true, &NOT_FOR_DEEPSEEK).unwrap();
+        ensure_config_dir(&dst, &src, true, &NOT_FOR_CLOUD).unwrap();
         assert!(std::fs::symlink_metadata(dst.join("rules")).unwrap().file_type().is_symlink());
         assert!(std::fs::symlink_metadata(dst.join("projects")).is_err());
         std::fs::remove_dir_all(&t).unwrap();
@@ -274,11 +296,32 @@ mod tests {
         std::fs::create_dir_all(&src).unwrap();
         let global = r#"{"theme":"dark","env":{"ANTHROPIC_BASE_URL":"x"},"apiKeyHelper":"y","model":"opus"}"#;
         std::fs::write(src.join("settings.json"), global).unwrap();
-        ensure_config_dir(&dst, &src, true, &NOT_FOR_DEEPSEEK).unwrap();
+        ensure_config_dir(&dst, &src, true, &NOT_FOR_CLOUD).unwrap();
         assert!(std::fs::symlink_metadata(dst.join("settings.json")).is_err());
         // prípadný symlink sa nahradí, nesmie zapísať do globálneho súboru
         std::os::unix::fs::symlink(src.join("settings.json"), dst.join("settings.json")).unwrap();
         write_deepseek_settings(&src, &dst).unwrap();
+        assert!(!std::fs::symlink_metadata(dst.join("settings.json")).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(src.join("settings.json")).unwrap(), global);
+        let copy: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dst.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(copy, serde_json::json!({"theme": "dark"}));
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grok_nastavenia_su_kopia_bez_smerovania() {
+        let t = tmp();
+        let (src, dst) = (t.join("s"), t.join("d"));
+        std::fs::create_dir_all(&src).unwrap();
+        let global = r#"{"theme":"dark","env":{"ANTHROPIC_BASE_URL":"x"},"apiKeyHelper":"y","model":"grok-4.7"}"#;
+        std::fs::write(src.join("settings.json"), global).unwrap();
+        ensure_config_dir(&dst, &src, true, &NOT_FOR_CLOUD).unwrap();
+        assert!(std::fs::symlink_metadata(dst.join("settings.json")).is_err());
+        // prípadný symlink sa nahradí, nesmie zapísať do globálneho súboru
+        std::os::unix::fs::symlink(src.join("settings.json"), dst.join("settings.json")).unwrap();
+        write_grok_settings(&src, &dst).unwrap();
         assert!(!std::fs::symlink_metadata(dst.join("settings.json")).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(src.join("settings.json")).unwrap(), global);
         let copy: serde_json::Value =
@@ -313,9 +356,12 @@ mod tests {
     fn rezimy() {
         assert_eq!(AccountMode::parse("apiKey"), Some(AccountMode::ApiKey));
         assert_eq!(AccountMode::parse("deepseek"), Some(AccountMode::DeepSeek));
+        assert_eq!(AccountMode::parse("grok"), Some(AccountMode::Grok));
         assert_eq!(AccountMode::DeepSeek.as_str(), "deepseek");
+        assert_eq!(AccountMode::Grok.as_str(), "grok");
         assert_eq!(AccountMode::parse("x"), None);
         assert_eq!(AccountMode::default_for("main"), AccountMode::Main);
+        // klon začína vždy predplatným, aj keď je z neho Grok klon
         assert_eq!(AccountMode::default_for("firma-ab12"), AccountMode::Subscription);
     }
 }

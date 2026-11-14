@@ -7,6 +7,7 @@ const MODES = [
   ['subscription', 'Vlastné predplatné', 'Samostatné prihlásenie len pre túto appku, oddelené od ostatných appiek.'],
   ['apiKey', 'API kľúč', 'Platí sa podľa spotreby cez Anthropic API kľúč (uložený v ' + (isLinux ? 'GNOME Keyringu' : 'Keychaine') + ').'],
   ['deepseek', 'DeepSeek', 'Claude Code beží na modeli DeepSeek. Platí sa podľa spotreby cez DeepSeek API kľúč, dáta idú do Číny.'],
+  ['grok', 'Grok', 'Claude Code beží na modeli Grok od xAI. Platí sa podľa spotreby cez xAI API kľúč; SuperGrok predplatné tu nefunguje.'],
 ];
 
 export default function AccountModeCards({ mode, onChanged }) {

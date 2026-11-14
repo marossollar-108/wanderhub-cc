@@ -9,10 +9,12 @@ use std::time::{Duration, Instant};
 /// `unset` prebehne až po načítaní login profilu, aby ho `.zprofile` neprebil.
 /// DeepSeek: premenné z návodu api-docs.deepseek.com/quick_start/agent_integrations/claude_code
 /// (overené 31. 10. 2026). Exportujú sa až tu, aby ich login profil nemohol prebiť.
+/// Grok: Anthropic-kompatibilný endpoint xAI (`https://api.x.ai`, Claude Code sám pripája
+/// `/v1/messages`), kľúč ide ako Bearer v `ANTHROPIC_AUTH_TOKEN` (overené 14. 11. 2026).
 /// `CC_NEW=1`: spúšťače hľadajú konverzáciu v `~/.claude/projects` a `claude --continue` by
-/// v oddelenom priečinku DeepSeeku skončil chybou, že konverzáciu nenašiel.
-/// Bez kľúča sa zdedené smerovanie na DeepSeek zmaže: appka spustená z DeepSeek tabu by inak
-/// poslala bežné session na jeho servery. Vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.
+/// v oddelenom priečinku DeepSeeku či Groku skončil chybou, že konverzáciu nenašiel.
+/// Bez kľúča sa zdedené smerovanie na DeepSeek či Grok zmaže: appka spustená z ich tabu by inak
+/// poslala bežné session na ich servery. Vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.
 macro_rules! script_prolog {
     () => {
         r#"unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
@@ -24,15 +26,29 @@ if [ -n "$WHCC_DEEPSEEK_KEY" ]; then
   export ANTHROPIC_DEFAULT_SONNET_MODEL="$WHCC_DEEPSEEK_MODEL"
   export ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash
   export CLAUDE_CODE_EFFORT_LEVEL=max CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432 CC_NEW=1
+elif [ -n "$WHCC_GROK_KEY" ]; then
+  export ANTHROPIC_AUTH_TOKEN="$WHCC_GROK_KEY" ANTHROPIC_BASE_URL=https://api.x.ai
+  export ANTHROPIC_MODEL="$WHCC_GROK_MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$WHCC_GROK_MODEL"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="$WHCC_GROK_MODEL" ANTHROPIC_DEFAULT_HAIKU_MODEL="$WHCC_GROK_MODEL"
+  export CLAUDE_CODE_SUBAGENT_MODEL="$WHCC_GROK_MODEL"
+  export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$WHCC_GROK_CONTEXT"
+  export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$WHCC_GROK_AUTOCOMPACT"
+  export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 CC_NEW=1
 else
   case "$ANTHROPIC_BASE_URL" in
     *api.deepseek.com*)
       unset ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
       unset ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CC_NEW
       ;;
+    *api.x.ai*)
+      unset ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
+      unset ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_MAX_CONTEXT_TOKENS
+      unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS CC_NEW
+      ;;
   esac
 fi
 unset WHCC_CONFIG_DIR WHCC_API_KEY WHCC_DEEPSEEK_KEY WHCC_DEEPSEEK_MODEL
+unset WHCC_GROK_KEY WHCC_GROK_MODEL WHCC_GROK_CONTEXT WHCC_GROK_AUTOCOMPACT
 "#
     };
 }
@@ -147,7 +163,16 @@ where
     for k in STRIPPED_ENV {
         env.remove(k);
     }
-    for k in ["WHCC_CONFIG_DIR", "WHCC_API_KEY", "WHCC_DEEPSEEK_KEY", "WHCC_DEEPSEEK_MODEL"] {
+    for k in [
+        "WHCC_CONFIG_DIR",
+        "WHCC_API_KEY",
+        "WHCC_DEEPSEEK_KEY",
+        "WHCC_DEEPSEEK_MODEL",
+        "WHCC_GROK_KEY",
+        "WHCC_GROK_MODEL",
+        "WHCC_GROK_CONTEXT",
+        "WHCC_GROK_AUTOCOMPACT",
+    ] {
         env.remove(k);
     }
     if let Some(d) = config_dir {
@@ -174,8 +199,8 @@ where
     env
 }
 
-/// `ANTHROPIC_*` premenné, ktoré exportuje DeepSeek prológ skriptu.
-const DEEPSEEK_ANTHROPIC_ENV: [&str; 5] = [
+/// `ANTHROPIC_*` premenné, ktoré exportuje prológ skriptu pre DeepSeek aj Grok.
+const MODE_ANTHROPIC_ENV: [&str; 5] = [
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL",
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
@@ -183,8 +208,17 @@ const DEEPSEEK_ANTHROPIC_ENV: [&str; 5] = [
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
 ];
 
+/// Premenné, ktoré okrem `ANTHROPIC_*` exportuje prológ pre Grok (model subagentov, okno
+/// kontextu a 1M bety, ktoré Grok nemá).
+const GROK_EXTRA_ENV: [&str; 4] = [
+    "CLAUDE_CODE_SUBAGENT_MODEL",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+    "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+    "CC_NEW",
+];
+
 /// Prostredie čistej shell session: rovnaká hygiena ako `build_env`, ale bez `WHCC_*`,
-/// bez autocompact okna a bez DeepSeek smerovania — shell nie je Claude Code session.
+/// bez autocompact okna a bez DeepSeek či Grok smerovania — shell nie je Claude Code session.
 pub fn build_shell_env<I>(base: I, home: &Path) -> BTreeMap<String, String>
 where
     I: IntoIterator<Item = (String, String)>,
@@ -192,10 +226,15 @@ where
     let mut env = build_env(base, home, None, None);
     // okno nastavuje appka len claude session, zdedené nemá v shelle čo robiť
     env.remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
-    // appka spustená z DeepSeek session by inak poslala shell na cudzie servery;
-    // vlastná proxy používateľa (iná než DeepSeek) ostáva
+    // appka spustená z DeepSeek či Grok session by inak poslala shell na cudzie servery;
+    // vlastná proxy používateľa (iná než ich) ostáva
     if env.get("ANTHROPIC_BASE_URL").is_some_and(|u| u.contains("api.deepseek.com")) {
-        for k in DEEPSEEK_ANTHROPIC_ENV {
+        for k in MODE_ANTHROPIC_ENV {
+            env.remove(k);
+        }
+    }
+    if env.get("ANTHROPIC_BASE_URL").is_some_and(|u| u.contains("api.x.ai")) {
+        for k in MODE_ANTHROPIC_ENV.into_iter().chain(GROK_EXTRA_ENV) {
             env.remove(k);
         }
     }
@@ -207,6 +246,21 @@ where
 pub fn add_deepseek_env(env: &mut BTreeMap<String, String>, key: &str, model: &str) {
     env.insert("WHCC_DEEPSEEK_KEY".into(), key.to_string());
     env.insert("WHCC_DEEPSEEK_MODEL".into(), format!("{model}[1m]"));
+}
+
+/// Režim Grok: kľúč, model a jeho okná pre prológ skriptu. Model ide do API bez prípony
+/// (na rozdiel od DeepSeeku sa neznačí `[1m]`), okno kontextu a autocompact sa líšia podľa modelu.
+pub fn add_grok_env(
+    env: &mut BTreeMap<String, String>,
+    key: &str,
+    model: &str,
+    context: &str,
+    autocompact: &str,
+) {
+    env.insert("WHCC_GROK_KEY".into(), key.to_string());
+    env.insert("WHCC_GROK_MODEL".into(), model.to_string());
+    env.insert("WHCC_GROK_CONTEXT".into(), context.to_string());
+    env.insert("WHCC_GROK_AUTOCOMPACT".into(), autocompact.to_string());
 }
 
 /// Spustí `claude <args>` cez rovnaký zsh skript, počká (limit) a vráti spojený výstup.
@@ -312,17 +366,50 @@ mod tests {
     }
 
     #[test]
+    fn env_grok() {
+        let mut e = build_env(base(), Path::new("/h"), Some(Path::new("/d/claude-grok")), None);
+        add_grok_env(&mut e, "sk-grok", "grok-4.7", "500000", "393216");
+        assert_eq!(e["WHCC_GROK_KEY"], "sk-grok");
+        assert_eq!(e["WHCC_GROK_MODEL"], "grok-4.7");
+        assert_eq!(e["WHCC_GROK_CONTEXT"], "500000");
+        assert_eq!(e["WHCC_GROK_AUTOCOMPACT"], "393216");
+        assert!(!e.contains_key("WHCC_API_KEY") && !e.contains_key("ANTHROPIC_AUTH_TOKEN"));
+        assert!(!e.contains_key("ANTHROPIC_BASE_URL"));
+    }
+
+    #[test]
     fn zdedene_whcc_premenne_sa_mazu() {
         let mut b = base();
-        b.push(("WHCC_DEEPSEEK_KEY".into(), "zly".into()));
-        b.push(("WHCC_DEEPSEEK_MODEL".into(), "zly".into()));
+        for k in [
+            "WHCC_DEEPSEEK_KEY",
+            "WHCC_DEEPSEEK_MODEL",
+            "WHCC_GROK_KEY",
+            "WHCC_GROK_MODEL",
+            "WHCC_GROK_CONTEXT",
+            "WHCC_GROK_AUTOCOMPACT",
+        ] {
+            b.push((k.into(), "zly".into()));
+        }
         let e = build_env(b, Path::new("/h"), None, None);
-        assert!(!e.contains_key("WHCC_DEEPSEEK_KEY") && !e.contains_key("WHCC_DEEPSEEK_MODEL"));
+        for k in [
+            "WHCC_DEEPSEEK_KEY",
+            "WHCC_DEEPSEEK_MODEL",
+            "WHCC_GROK_KEY",
+            "WHCC_GROK_MODEL",
+            "WHCC_GROK_CONTEXT",
+            "WHCC_GROK_AUTOCOMPACT",
+        ] {
+            assert!(!e.contains_key(k), "{k}");
+        }
     }
 
     /// Spustí SCRIPT naozaj: `claude` je tu skript, ktorý vypíše svoje prostredie.
     #[cfg(unix)]
-    fn claude_env(sh: &str, deepseek: bool, inherited: &[(&str, &str)]) -> Option<String> {
+    fn script_env(
+        sh: &str,
+        add: impl FnOnce(&mut BTreeMap<String, String>),
+        inherited: &[(&str, &str)],
+    ) -> Option<String> {
         use std::os::unix::fs::PermissionsExt;
         if !Path::new(sh).exists() {
             return None;
@@ -335,13 +422,21 @@ mod tests {
         let mut env = BTreeMap::new();
         env.insert("PATH".to_string(), format!("{}:/usr/bin:/bin", d.display()));
         env.extend(inherited.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-        if deepseek {
-            add_deepseek_env(&mut env, "sk-ds", "deepseek-flash");
-        }
+        add(&mut env);
         let out = Command::new(sh).args(["-c", SCRIPT, "claude"]).env_clear().envs(&env).output().unwrap();
         std::fs::remove_dir_all(&d).unwrap();
         assert!(out.status.success(), "{sh}: {}", String::from_utf8_lossy(&out.stderr));
         Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    #[cfg(unix)]
+    fn claude_env(sh: &str, deepseek: bool, inherited: &[(&str, &str)]) -> Option<String> {
+        script_env(sh, |e| if deepseek { add_deepseek_env(e, "sk-ds", "deepseek-flash") }, inherited)
+    }
+
+    #[cfg(unix)]
+    fn grok_env(sh: &str, inherited: &[(&str, &str)]) -> Option<String> {
+        script_env(sh, |e| add_grok_env(e, "sk-grok", "grok-4.7", "500000", "393216"), inherited)
     }
 
     #[cfg(unix)]
@@ -372,6 +467,35 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn script_exportuje_grok_v_kazdom_shelli() {
+        let mut ran = 0;
+        for sh in ["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/zsh"] {
+            let Some(out) = grok_env(sh, &[("ANTHROPIC_BASE_URL", "http://cudzi")]) else { continue };
+            ran += 1;
+            for line in [
+                "ANTHROPIC_AUTH_TOKEN=sk-grok",
+                "ANTHROPIC_BASE_URL=https://api.x.ai",
+                "ANTHROPIC_MODEL=grok-4.7",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL=grok-4.7",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL=grok-4.7",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL=grok-4.7",
+                "CLAUDE_CODE_SUBAGENT_MODEL=grok-4.7",
+                "CLAUDE_CODE_MAX_CONTEXT_TOKENS=500000",
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW=393216",
+                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1",
+                "CC_NEW=1",
+            ] {
+                assert!(out.lines().any(|l| l == line), "{sh}: chýba {line}\n{out}");
+            }
+            // model Groku sa neznačí príponou `[1m]` a DeepSeek smerovanie sa neobjaví
+            assert!(!out.contains("[1m]") && !out.contains("api.deepseek.com"), "{sh}\n{out}");
+            assert!(!out.contains("WHCC_"), "{sh}: pomocné premenné nesmú ísť do claude\n{out}");
+        }
+        assert!(ran > 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn bez_deepseek_kluca_sa_nic_neexportuje() {
         let out = claude_env("/bin/sh", false, &[("ANTHROPIC_BASE_URL", "http://cudzi")]).unwrap();
         assert!(!out.contains("ANTHROPIC_AUTH_TOKEN") && !out.contains("ANTHROPIC_MODEL"));
@@ -390,6 +514,33 @@ mod tests {
             ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "deepseek-flash"),
             ("CLAUDE_CODE_SUBAGENT_MODEL", "deepseek-flash"),
             ("CLAUDE_CODE_EFFORT_LEVEL", "max"),
+            ("CC_NEW", "1"),
+        ];
+        let mut ran = 0;
+        for sh in ["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/zsh"] {
+            let Some(out) = claude_env(sh, false, &inherited) else { continue };
+            ran += 1;
+            for (name, _) in inherited {
+                let prefix = format!("{name}=");
+                assert!(!out.lines().any(|l| l.starts_with(&prefix)), "{sh}: ostalo {name}\n{out}");
+            }
+        }
+        assert!(ran > 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zdedene_grok_smerovanie_sa_v_beznom_rezime_zmaze() {
+        let inherited = [
+            ("ANTHROPIC_BASE_URL", "https://api.x.ai"),
+            ("ANTHROPIC_MODEL", "grok-4.7"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "grok-4.7"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "grok-4.7"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "grok-4.7"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "grok-4.7"),
+            ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "500000"),
+            ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "393216"),
+            ("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "1"),
             ("CC_NEW", "1"),
         ];
         let mut ran = 0;
@@ -481,6 +632,39 @@ mod tests {
         b.push(("ANTHROPIC_BASE_URL".into(), "http://moja-proxy:8080".into()));
         let e = build_shell_env(b, Path::new("/h"));
         assert_eq!(e["ANTHROPIC_BASE_URL"], "http://moja-proxy:8080");
+    }
+
+    #[test]
+    fn grok_smerovanie_v_shelli_sa_zmaze() {
+        let mut b = base();
+        for (k, v) in [
+            ("ANTHROPIC_BASE_URL", "https://api.x.ai"),
+            ("ANTHROPIC_MODEL", "grok-4.7"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "grok-4.7"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "grok-4.7"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "grok-4.7"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "grok-4.7"),
+            ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "500000"),
+            ("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "1"),
+            ("CC_NEW", "1"),
+        ] {
+            b.push((k.to_string(), v.to_string()));
+        }
+        let e = build_shell_env(b, Path::new("/h"));
+        for k in [
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "CLAUDE_CODE_SUBAGENT_MODEL",
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+            "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+            "CC_NEW",
+        ] {
+            assert!(!e.contains_key(k), "{k}");
+        }
+        assert_eq!(e["TERM"], "xterm-256color");
     }
 
     #[test]

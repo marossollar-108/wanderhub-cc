@@ -5,6 +5,7 @@ import { isLinux } from '../../platform.js';
 const PROVIDERS = {
   anthropic: { title: 'Anthropic API kľúč', placeholder: 'sk-ant-…', mode: 'API kľúč', source: '' },
   deepseek: { title: 'DeepSeek API kľúč', placeholder: 'sk-…', mode: 'DeepSeek', source: ' Získaš ho na platform.deepseek.com/api_keys.' },
+  grok: { title: 'Grok API kľúč', placeholder: 'xai-…', mode: 'Grok', source: ' Získaš ho na console.x.ai (platíš kreditom); SuperGrok predplatné tu nefunguje.' },
 };
 
 /** API kľúč: po uložení sa hodnota nikdy nezobrazí, len stav „uložený ✓“. */

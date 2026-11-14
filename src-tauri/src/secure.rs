@@ -17,6 +17,7 @@ const KEYCHAIN_SERVICE: &str = "wanderhub-cc";
 pub enum KeyProvider {
     Anthropic,
     DeepSeek,
+    Grok,
 }
 
 impl KeyProvider {
@@ -24,6 +25,7 @@ impl KeyProvider {
         match s {
             None | Some("anthropic") => Ok(Self::Anthropic),
             Some("deepseek") => Ok(Self::DeepSeek),
+            Some("grok") => Ok(Self::Grok),
             Some(_) => Err("Neznámy poskytovateľ API kľúča.".into()),
         }
     }
@@ -32,6 +34,7 @@ impl KeyProvider {
         match self {
             Self::Anthropic => format!("{profile_id}-api-key"),
             Self::DeepSeek => format!("{profile_id}-deepseek-key"),
+            Self::Grok => format!("{profile_id}-grok-key"),
         }
     }
 }
@@ -146,10 +149,22 @@ pub fn read_deepseek_key(app: &AppState) -> Result<Option<String>, String> {
     read_key(app, KeyProvider::DeepSeek)
 }
 
+pub fn read_grok_key(app: &AppState) -> Result<Option<String>, String> {
+    read_key(app, KeyProvider::Grok)
+}
+
 /// Uloží DeepSeek kľúč pre iný profil (hlavná appka zakladá klon).
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn store_deepseek_key(profile_id: &str, key: &str) -> Result<(), String> {
     entry(profile_id, KeyProvider::DeepSeek)?
+        .set_password(key)
+        .map_err(|_| "Uloženie do Keychainu zlyhalo.".to_string())
+}
+
+/// Uloží Grok kľúč pre iný profil (hlavná appka zakladá klon).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn store_grok_key(profile_id: &str, key: &str) -> Result<(), String> {
+    entry(profile_id, KeyProvider::Grok)?
         .set_password(key)
         .map_err(|_| "Uloženie do Keychainu zlyhalo.".to_string())
 }
@@ -162,6 +177,7 @@ pub struct SecureStatus {
     account_mode: String,
     api_key_set: bool,
     deepseek_key_set: bool,
+    grok_key_set: bool,
     locked_seconds: u64,
 }
 
@@ -182,6 +198,7 @@ pub async fn secure_status(handle: tauri::AppHandle) -> Result<SecureStatus, Str
             account_mode: mode.as_str().into(),
             api_key_set: read_api_key(&app).map(|k| k.is_some()).unwrap_or(false),
             deepseek_key_set: read_deepseek_key(&app).map(|k| k.is_some()).unwrap_or(false),
+            grok_key_set: read_grok_key(&app).map(|k| k.is_some()).unwrap_or(false),
             locked_seconds: locked_seconds(&f, now_secs()),
         })
     })
@@ -315,9 +332,11 @@ mod tests {
     fn kluc_kazdeho_poskytovatela_ma_vlastny_ucet() {
         assert_eq!(KeyProvider::parse(None).unwrap(), KeyProvider::Anthropic);
         assert_eq!(KeyProvider::parse(Some("deepseek")).unwrap(), KeyProvider::DeepSeek);
+        assert_eq!(KeyProvider::parse(Some("grok")).unwrap(), KeyProvider::Grok);
         assert!(KeyProvider::parse(Some("iny")).is_err());
         assert_eq!(KeyProvider::Anthropic.account("firma-1a2b"), "firma-1a2b-api-key");
         assert_eq!(KeyProvider::DeepSeek.account("firma-1a2b"), "firma-1a2b-deepseek-key");
+        assert_eq!(KeyProvider::Grok.account("firma-1a2b"), "firma-1a2b-grok-key");
     }
 
     #[test]

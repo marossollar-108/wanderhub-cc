@@ -153,6 +153,7 @@ Release môžeš stiahnuť aj ručne: GitHub → repo → **Releases → linux-l
 | **Vlastné predplatné** | samostatný priečinok Claude Code len pre túto appku; prihlásenie je oddelené | klony |
 | **API kľúč** | Anthropic API kľúč z Keychainu, platí sa podľa spotreby | voliteľne |
 | **DeepSeek** | Claude Code na modeli DeepSeek, kľúč z Keychainu, platí sa podľa spotreby | DeepSeek klon |
+| **Grok** | Claude Code na modeli Grok od xAI, kľúč z Keychainu, platí sa podľa spotreby | Grok klon |
 
 - Zmena režimu platí pre **nové** taby. Otvorené taby bežia ďalej po starom.
 - API kľúč sa ukladá do **Keychainu macOS**, nikdy do súborov appky. Pri prvom tabe
@@ -198,6 +199,29 @@ podľa spotreby u DeepSeeku, predplatné Claude sa nepoužíva.
   tréning na týchto dátach. Nepúšťaj ho na repá s osobnými údajmi ani s tajomstvami.
   Pravidlá vypneš v klone cez Nastavenia → Všeobecné → „Zdieľať moje pravidlá…“ ešte pred
   prvým tabom, neskôr už vzniknuté odkazy ostávajú.
+
+### Grok klon
+
+Claude Code vie bežať aj na modeli Grok od xAI. Funguje to len cez **xAI API kľúč**
+s kreditom z [console.x.ai](https://console.x.ai); **SuperGrok/X Premium predplatné sa
+v Claude Code použiť nedá**. xAI na to ponúka Anthropic-kompatibilný endpoint
+`https://api.x.ai`, ktorý však označil ako **deprecated** — môže prestať fungovať.
+
+1. V hlavnej appke: **Nastavenia → Účet a predplatné 🔒 → Vytvoriť klon appky**, typ **Grok**.
+   Meno a farba sa predvyplnia, kľúč vlož do poľa a vytvor appku.
+2. Otvor **CC Grok**; prvý tab prejde úvodnými obrazovkami Claude Code. Prihlásenie netreba.
+3. **Model** prepneš v klone: Nastavenia → Účet → Model Grok. Default je **`grok-4.7`**
+   (500k kontext), na výber aj **`grok-4.3`** (1M) a **`grok-build-0.1`** (256k). Všetky
+   sloty (vrátane subagentov) idú na zvolený model; okno kontextu a autocompact sa nastavia
+   podľa modelu.
+
+- Režim **Grok** je piata karta v „Režim účtu“ aj v existujúcej appke. Bez uloženého kľúča
+  sa v ňom žiadny tab nespustí.
+- Rovnako ako DeepSeek nedostane `projects` — pamäť projektov a prepisy konverzácií na xAI
+  neodchádzajú. Sessiony ostávajú v `claude-grok/` a spúšťače začínajú novú konverzáciu.
+- `settings.json` dostane klon ako kópiu bez `env`, `apiKeyHelper` a `model`.
+- ⚠️ Všetko, čo session prečíta alebo spustí, odchádza na servery xAI. Nepúšťaj ho na repá
+  s osobnými údajmi ani s tajomstvami.
 
 ---
 
@@ -309,12 +333,13 @@ Klony sú len spúšťače nainštalovanej appky, takže sa aktualizujú s ňou.
   .secure.json    hash PINu a režim účtu (práva 0600)
   claude/         samostatný priečinok Claude Code (režim Vlastné predplatné / API)
   claude-deepseek/  samostatný priečinok Claude Code (režim DeepSeek)
+  claude-grok/    samostatný priečinok Claude Code (režim Grok)
   paste/          obrázky zo schránky (záložná cesta)
 ```
 
 - Hlavná appka má profil `main`. ID klonu je v `CC <meno>.app/Contents/Resources/profile.json`.
 - API kľúč: Keychain, položka `wanderhub-cc` / `<id-profilu>-api-key`, DeepSeek
-  `<id-profilu>-deepseek-key`.
+  `<id-profilu>-deepseek-key`, Grok `<id-profilu>-grok-key`.
 - **Linux:** to isté v `~/.local/share/com.wanderhub.cc/profiles/<id-profilu>/` (tam je aj
   `profile.json` a `icon.png` klonu). Spúšťače klonov sú v
   `~/.local/share/applications/wanderhub-cc-*.desktop`, API kľúč v GNOME Keyring.

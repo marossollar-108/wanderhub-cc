@@ -1,18 +1,34 @@
 import { useEffect, useState } from 'react';
 import { profileGet, profileClone, appOpen } from '../../api.js';
 import { isLinux } from '../../platform.js';
-import { DEEPSEEK_DATA_WARNING } from '../../profileLabel.js';
+import { DEEPSEEK_DATA_WARNING, GROK_DATA_WARNING } from '../../profileLabel.js';
 import ColorSwatches from './ColorSwatches.jsx';
 
 const CLONE_TYPES = [
   ['claude', 'Claude'],
   ['deepseek', 'DeepSeek'],
+  ['grok', 'Grok'],
 ];
 const CLAUDE_COLOR = '#3B82F6';
 const DEEPSEEK_COLOR = '#4D6BFE';
 const DEEPSEEK_NAME = 'DeepSeek';
+const GROK_COLOR = '#111827';
+const GROK_NAME = 'Grok';
 
-/** „Vytvoriť klon appky“ – klon .app s vlastným menom, farbou a typom (Claude alebo DeepSeek). */
+/** Predvolené meno a farba typu; iné hodnoty znamenajú, že ich používateľ prepísal. */
+const CLONE_DEFAULTS = {
+  claude: { name: '', color: CLAUDE_COLOR },
+  deepseek: { name: DEEPSEEK_NAME, color: DEEPSEEK_COLOR },
+  grok: { name: GROK_NAME, color: GROK_COLOR },
+};
+
+/** Pole API kľúča pre typy, ktoré sa neprihlasujú (Claude má prihlásenie). */
+const KEY_FIELDS = {
+  deepseek: { label: 'DeepSeek API kľúč', placeholder: 'sk-…', source: 'platform.deepseek.com/api_keys', warning: DEEPSEEK_DATA_WARNING },
+  grok: { label: 'Grok API kľúč', placeholder: 'xai-…', source: 'console.x.ai', warning: GROK_DATA_WARNING },
+};
+
+/** „Vytvoriť klon appky“ – klon .app s vlastným menom, farbou a typom (Claude, DeepSeek alebo Grok). */
 export default function CloneProfileBox({ onLockedOut }) {
   const [bundled, setBundled] = useState(null);
   const [linux, setLinux] = useState(isLinux);
@@ -37,20 +53,18 @@ export default function CloneProfileBox({ onLockedOut }) {
   const trimmed = name.trim();
   const valid = trimmed.length >= 1 && trimmed.length <= 24;
 
-  const deepseek = type === 'deepseek';
+  const apiMode = type !== 'claude';
+  const keyField = KEY_FIELDS[type] || null;
 
   // predvolené meno a farbu mení len kým ich nikto neprepísal
   const chooseType = (t) => {
     if (t === type) return;
+    const prev = CLONE_DEFAULTS[type];
+    const next = CLONE_DEFAULTS[t];
     setType(t);
-    if (t === 'deepseek') {
-      if (!trimmed) setName(DEEPSEEK_NAME);
-      if (color === CLAUDE_COLOR) setColor(DEEPSEEK_COLOR);
-    } else {
-      if (trimmed === DEEPSEEK_NAME) setName('');
-      if (color === DEEPSEEK_COLOR) setColor(CLAUDE_COLOR);
-      setApiKey('');
-    }
+    if (!trimmed || trimmed === prev.name) setName(next.name);
+    if (color === prev.color) setColor(next.color);
+    setApiKey('');
   };
 
   const create = async () => {
@@ -58,7 +72,7 @@ export default function CloneProfileBox({ onLockedOut }) {
     setError(null);
     setPath(null);
     try {
-      setPath(await profileClone(trimmed, color, type, deepseek ? apiKey.trim() || null : null));
+      setPath(await profileClone(trimmed, color, type, apiMode ? apiKey.trim() || null : null));
       setName('');
       setApiKey('');
     } catch (err) {
@@ -85,8 +99,8 @@ export default function CloneProfileBox({ onLockedOut }) {
       {disabled && <p className="st-msg err">Funguje len v nainštalovanej appke ({linux ? 'nainštaluj .deb balíček' : 'npm run release'}).</p>}
       <p className="st-hint">
         {linux
-          ? `Vznikne spúšťač „CC ${trimmed || '<meno>'}“ v ponuke aplikácií s vlastnou ikonou${deepseek ? '' : ' a prihlásením'}.`
-          : `Vznikne samostatná appka v /Applications s vlastným menom, farbou${deepseek ? '' : ' a prihlásením'}.`}
+          ? `Vznikne spúšťač „CC ${trimmed || '<meno>'}“ v ponuke aplikácií s vlastnou ikonou${apiMode ? '' : ' a prihlásením'}.`
+          : `Vznikne samostatná appka v /Applications s vlastným menom, farbou${apiMode ? '' : ' a prihlásením'}.`}
       </p>
       <fieldset className="st-fieldset" disabled={disabled || busy}>
         <div className="st-field">
@@ -99,7 +113,11 @@ export default function CloneProfileBox({ onLockedOut }) {
             ))}
           </div>
           <span className="st-hint">
-            {deepseek ? 'Claude Code na modeli DeepSeek, platí sa podľa spotreby. Prihlásenie netreba, stačí API kľúč.' : 'Ďalšie predplatné Claude s vlastným prihlásením.'}
+            {type === 'deepseek'
+              ? 'Claude Code na modeli DeepSeek, platí sa podľa spotreby. Prihlásenie netreba, stačí API kľúč.'
+              : type === 'grok'
+                ? 'Claude Code na modeli Grok od xAI, platí sa podľa spotreby. Prihlásenie netreba, stačí API kľúč; SuperGrok predplatné tu nefunguje.'
+                : 'Ďalšie predplatné Claude s vlastným prihlásením.'}
           </span>
         </div>
         <label className="st-field">
@@ -110,24 +128,24 @@ export default function CloneProfileBox({ onLockedOut }) {
           <span className="st-field-label">Farba</span>
           <ColorSwatches value={color} onChange={setColor} />
         </div>
-        {deepseek && (
+        {keyField && (
           <>
             <label className="st-field">
-              <span className="st-field-label">DeepSeek API kľúč</span>
+              <span className="st-field-label">{keyField.label}</span>
               <input
                 className="st-input mono"
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="sk-…"
+                placeholder={keyField.placeholder}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
               />
               <span className="st-hint">
-                Získaš ho na platform.deepseek.com/api_keys. Uloží sa do {linux ? 'GNOME Keyringu' : 'Keychainu macOS'}. Môžeš ho doplniť aj neskôr v klone: Nastavenia → Účet.
+                Získaš ho na {keyField.source}. Uloží sa do {linux ? 'GNOME Keyringu' : 'Keychainu macOS'}. Môžeš ho doplniť aj neskôr v klone: Nastavenia → Účet.
               </span>
             </label>
-            <p className="st-msg warn">{DEEPSEEK_DATA_WARNING}</p>
+            <p className="st-msg warn">{keyField.warning}</p>
           </>
         )}
         <div className="st-toolbar">

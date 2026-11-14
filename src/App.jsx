@@ -162,7 +162,8 @@ export default function App() {
   const [profile, setProfile] = useState(null); // null = ešte sa načítava, titulok ostáva z Rustu
   const appTheme = useAppState((s) => s.settings.appTheme);
   const deepseekModel = useAppState((s) => s.settings.deepseekModel);
-  const engine = profile && engineOf(profile, deepseekModel);
+  const grokModel = useAppState((s) => s.settings.grokModel);
+  const engine = profile && engineOf(profile, deepseekModel, grokModel);
   const theme = useResolvedTheme(appTheme);
   const update = useUpdate();
 

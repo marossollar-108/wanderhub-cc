@@ -18,3 +18,14 @@ test('titulok okna', () => {
   assert.equal(windowTitle({ name: 'Firma' }, null), 'CC Firma');
   assert.equal(windowTitle({ name: 'DeepSeek' }, 'deepseek-flash'), 'CC DeepSeek · deepseek-flash');
 });
+
+test('model sa ukáže len v režime Grok', () => {
+  assert.equal(engineOf({ accountMode: 'grok' }, undefined, 'grok-4.3'), 'grok-4.3');
+  assert.equal(engineOf({ accountMode: 'grok' }, 'deepseek-flash', undefined), 'grok-4.7');
+  assert.equal(engineOf({ accountMode: 'deepseek' }, 'deepseek-v4-pro', 'grok-4.3'), 'deepseek-v4-pro');
+  assert.equal(engineOf({ accountMode: 'subscription' }, 'deepseek-flash', 'grok-4.3'), null);
+});
+
+test('titulok okna v režime Grok', () => {
+  assert.equal(windowTitle({ name: 'Grok' }, 'grok-4.7'), 'CC Grok · grok-4.7');
+});

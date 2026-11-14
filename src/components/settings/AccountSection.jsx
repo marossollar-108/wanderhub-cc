@@ -8,6 +8,7 @@ import ApiKeyBox from './ApiKeyBox.jsx';
 import ChangePinForm from './ChangePinForm.jsx';
 import CloneProfileBox from './CloneProfileBox.jsx';
 import DeepSeekModelBox from './DeepSeekModelBox.jsx';
+import GrokModelBox from './GrokModelBox.jsx';
 
 /** Chránená sekcia. Stav účtu sa číta až tu; pri odchode (unmount) sa PIN zamkne. */
 export default function AccountSection({ onOpenLoginTab }) {
@@ -60,6 +61,11 @@ export default function AccountSection({ onOpenLoginTab }) {
           <>
             <ApiKeyBox provider="deepseek" apiKeyIsSet={status.deepseekKeySet} onChanged={refresh} onLockedOut={onLockedOut} />
             <DeepSeekModelBox />
+          </>
+        ) : status.accountMode === 'grok' ? (
+          <>
+            <ApiKeyBox provider="grok" apiKeyIsSet={status.grokKeySet} onChanged={refresh} onLockedOut={onLockedOut} />
+            <GrokModelBox />
           </>
         ) : (
           <>

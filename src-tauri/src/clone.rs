@@ -10,7 +10,7 @@ use std::process::Command;
 use crate::profile::app_bundle_path;
 use crate::account::AccountMode;
 use crate::profile::{make_profile_id, parse_hex_color, validate_clone_name, Profile};
-use crate::secure::{require_unlocked, store_deepseek_key};
+use crate::secure::require_unlocked;
 use crate::state::AppState;
 
 const BASE_ICON: &[u8] = include_bytes!("../icons/base-1024.png");
@@ -22,16 +22,27 @@ pub struct CloneAccount {
     pub key: Option<String>,
 }
 
-/// `claude`/nič = default klonu (vlastné predplatné). `deepseek` = hneď v režime DeepSeek,
+/// `claude`/nič = default klonu (vlastné predplatné). `deepseek`/`grok` = hneď v danom režime,
 /// prázdny kľúč sa dá doplniť neskôr priamo v klone.
 pub fn clone_account(provider: Option<&str>, key: Option<String>) -> Result<CloneAccount, String> {
-    match provider {
-        None | Some("claude") => Ok(CloneAccount::default()),
-        Some("deepseek") => Ok(CloneAccount {
-            mode: Some(AccountMode::DeepSeek.as_str().to_string()),
-            key: key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()),
-        }),
-        Some(_) => Err("Neznámy typ klonu.".into()),
+    let mode = match provider {
+        None | Some("claude") => return Ok(CloneAccount::default()),
+        Some("deepseek") => AccountMode::DeepSeek,
+        Some("grok") => AccountMode::Grok,
+        Some(_) => return Err("Neznámy typ klonu.".into()),
+    };
+    Ok(CloneAccount {
+        mode: Some(mode.as_str().to_string()),
+        key: key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()),
+    })
+}
+
+/// Uloží kľúč klonu do Keychainu pod jeho nový účet (podľa režimu účtu).
+fn store_clone_key(account: &CloneAccount, profile_id: &str) -> Result<(), String> {
+    let Some(key) = &account.key else { return Ok(()) };
+    match account.mode.as_deref() {
+        Some(m) if m == AccountMode::Grok.as_str() => crate::secure::store_grok_key(profile_id, key),
+        _ => crate::secure::store_deepseek_key(profile_id, key),
     }
 }
 
@@ -126,7 +137,7 @@ fn do_clone(source: &Path, name: &str, color_hex: &str, account: CloneAccount) -
     let res = (|| -> Result<(), String> {
         run(Command::new("ditto").arg(source).arg(&target), "ditto")?;
         let resources = target.join("Contents/Resources");
-        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string(), account_mode: account.mode };
+        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string(), account_mode: account.mode.clone() };
         std::fs::write(resources.join("profile.json"), serde_json::to_vec_pretty(&profile).unwrap())
             .map_err(|e| format!("Zápis profile.json zlyhal: {e}"))?;
         let plist = target.join("Contents/Info.plist");
@@ -143,9 +154,7 @@ fn do_clone(source: &Path, name: &str, color_hex: &str, account: CloneAccount) -
         run(Command::new("xattr").arg("-cr").arg(&target), "xattr")?;
         run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&target), "codesign")?;
         run(Command::new("touch").arg(&target), "touch")?;
-        if let Some(k) = &account.key {
-            store_deepseek_key(&id, k)?;
-        }
+        store_clone_key(&account, &id)?;
         Ok(())
     })();
     let _ = std::fs::remove_dir_all(&tmp);
@@ -245,7 +254,7 @@ fn do_clone_linux(exe: &Path, name: &str, color_hex: &str, account: CloneAccount
 
     let res = (|| -> Result<(), String> {
         std::fs::create_dir_all(&profile_dir).map_err(|e| format!("Nepodarilo sa vytvoriť priečinok profilu: {e}"))?;
-        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string(), account_mode: account.mode };
+        let profile = Profile { id: id.clone(), name: name.clone(), color: color_hex.to_string(), account_mode: account.mode.clone() };
         std::fs::write(profile_dir.join("profile.json"), serde_json::to_vec_pretty(&profile).unwrap())
             .map_err(|e| format!("Zápis profile.json zlyhal: {e}"))?;
         let icon = profile_dir.join("icon.png");
@@ -263,9 +272,7 @@ fn do_clone_linux(exe: &Path, name: &str, color_hex: &str, account: CloneAccount
             .open(&desktop)
             .map_err(|e| format!("Zápis spúšťača zlyhal: {e}"))?;
         f.write_all(content.as_bytes()).map_err(|e| format!("Zápis spúšťača zlyhal: {e}"))?;
-        if let Some(k) = &account.key {
-            store_deepseek_key(&id, k)?;
-        }
+        store_clone_key(&account, &id)?;
         Ok(())
     })();
     if let Err(e) = res {
@@ -333,6 +340,10 @@ mod tests {
         assert_eq!((a.mode.as_deref(), a.key.as_deref()), (Some("deepseek"), Some("sk-x")));
         let a = clone_account(Some("deepseek"), Some("   ".into())).unwrap();
         assert_eq!((a.mode.as_deref(), a.key), (Some("deepseek"), None));
+        let a = clone_account(Some("grok"), Some("  sk-x \n".into())).unwrap();
+        assert_eq!((a.mode.as_deref(), a.key.as_deref()), (Some("grok"), Some("sk-x")));
+        let a = clone_account(Some("grok"), Some("   ".into())).unwrap();
+        assert_eq!((a.mode.as_deref(), a.key), (Some("grok"), None));
         assert!(clone_account(Some("iny"), None).is_err());
     }
 
