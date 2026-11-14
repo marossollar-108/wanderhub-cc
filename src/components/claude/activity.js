@@ -51,9 +51,14 @@ export function isBusyTitle(title) {
   return SPINNER.test(title || '');
 }
 
+/** Id tabov, v ktorých Claude práve pracuje (aby lišta mohla napísať, ktorý to je). */
+export function busyTabIds() {
+  const ids = [];
+  for (const [id, title] of titles) if (isBusyTitle(title)) ids.push(id);
+  return ids;
+}
+
 /** Počet tabov, v ktorých Claude práve pracuje. */
 export function busyTabCount() {
-  let n = 0;
-  for (const t of titles.values()) if (isBusyTitle(t)) n += 1;
-  return n;
+  return busyTabIds().length;
 }

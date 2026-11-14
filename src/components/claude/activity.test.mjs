@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isBusyTitle, setTabTitle, forgetTab, busyTabCount, tabActivity, subscribeActivity } from './activity.js';
+import { isBusyTitle, setTabTitle, forgetTab, busyTabCount, busyTabIds, tabActivity, subscribeActivity } from './activity.js';
 
 test('titulok počas práce a pri čakaní', () => {
   assert.equal(isBusyTitle('◐ Veta o mačke a sleep 8'), true);
@@ -19,6 +19,22 @@ test('počet pracujúcich tabov', () => {
   setTabTitle('c', '◑ iná práca');
   forgetTab('c');
   assert.equal(busyTabCount(), 0);
+});
+
+test('id pracujúcich tabov (aby lišta vedela, ktorý to je)', () => {
+  forgetTab('x');
+  forgetTab('y');
+  forgetTab('z');
+  setTabTitle('x', '◐ práca');
+  setTabTitle('y', '✳ čaká');
+  assert.ok(busyTabIds().includes('x'));
+  assert.ok(!busyTabIds().includes('y'));
+  setTabTitle('z', '◒ iná práca');
+  assert.ok(busyTabIds().includes('z'));
+  forgetTab('x');
+  forgetTab('z');
+  assert.ok(!busyTabIds().includes('x'));
+  assert.ok(!busyTabIds().includes('z'));
 });
 
 test('stav tabu: nič → pracuje → čaká na používateľa', () => {

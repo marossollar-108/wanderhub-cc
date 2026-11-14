@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { profileGet, onCloseRequested, appQuit, updateCheck, updateInstall, updateRestart } from './api.js';
 import { isLinux, isMac } from './platform.js';
-import { busyTabCount } from './components/claude/activity.js';
+import { busyTabIds } from './components/claude/activity.js';
 import { readableText } from './components/claude/tabLogic.js';
 import { appLabel, engineOf, windowTitle } from './profileLabel.js';
-import { useAppState, flushSave } from './store.js';
+import { getState, useAppState, flushSave } from './store.js';
 import ClaudePanel from './components/claude/ClaudePanel.jsx';
 import Settings from './components/settings/Settings.jsx';
 
@@ -41,7 +41,7 @@ const IDLE_POLL_MS = 3000;
 function useUpdate() {
   const [info, setInfo] = useState(null); // { current, latest, ready }
   const [state, setState] = useState('idle'); // idle | waiting | installing | error | hidden
-  const [busy, setBusy] = useState(0);
+  const [busyTabs, setBusyTabs] = useState([]); // názvy tabov, v ktorých Claude pracuje
   const [error, setError] = useState(null);
   useEffect(() => {
     if (!isLinux && !isMac) return undefined;
@@ -57,10 +57,12 @@ function useUpdate() {
     if (state !== 'waiting') return undefined;
     let idleChecks = 0;
     const tick = async () => {
-      const n = busyTabCount();
-      setBusy(n);
+      const ids = busyTabIds();
+      const tabs = getState().tabs || [];
+      // názov tabu, nech je z lišty jasné, koho sa čakanie týka
+      setBusyTabs(ids.map((id) => tabs.find((t) => t.id === id)?.label || id));
       // dve kontroly po sebe bez práce, aby sa nevošlo medzi dva kroky claude
-      idleChecks = n === 0 ? idleChecks + 1 : 0;
+      idleChecks = ids.length === 0 ? idleChecks + 1 : 0;
       if (idleChecks < 2) return;
       clearInterval(t);
       setState('installing');
@@ -81,7 +83,7 @@ function useUpdate() {
   return {
     info: state === 'hidden' ? null : info,
     state,
-    busy,
+    busyTabs,
     error,
     install: () => setState('waiting'),
     cancel: () => setState('idle'),
@@ -90,7 +92,9 @@ function useUpdate() {
 }
 
 function UpdateBar({ update }) {
-  const { info, state, busy, error, install, cancel, hide } = update;
+  const { info, state, busyTabs, error, install, cancel, hide } = update;
+  const busyNames = busyTabs.map((l) => `„${l}“`).join(', ');
+  const busyWho = busyTabs.length === 1 ? `tab ${busyNames}` : `taby ${busyNames}`;
   if (!info) return null;
   if (state === 'installing') {
     return (
@@ -107,8 +111,8 @@ function UpdateBar({ update }) {
     return (
       <div className="update-bar" role="status">
         <span>
-          {busy > 0
-            ? `Čakám, kým Claude dokončí prácu (${busy === 1 ? '1 tab' : `${busy} taby`}). ${info.ready ? 'Reštartujem' : `Verziu ${info.latest} nainštalujem`} hneď potom.`
+          {busyTabs.length > 0
+            ? `Čakám, kým Claude dokončí prácu (${busyWho}). ${info.ready ? 'Reštartujem' : `Verziu ${info.latest} nainštalujem`} hneď potom.`
             : `Claude nepracuje, o chvíľu ${info.ready ? 'reštartujem' : `inštalujem verziu ${info.latest}`}…`}
         </span>
         <button className="update-bar-btn" onClick={cancel}>

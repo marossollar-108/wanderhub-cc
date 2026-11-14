@@ -220,6 +220,10 @@ v Claude Code použiť nedá**. xAI na to ponúka Anthropic-kompatibilný endpoi
 - Rovnako ako DeepSeek nedostane `projects` — pamäť projektov a prepisy konverzácií na xAI
   neodchádzajú. Sessiony ostávajú v `claude-grok/` a spúšťače začínajú novú konverzáciu.
 - `settings.json` dostane klon ako kópiu bez `env`, `apiKeyHelper` a `model`.
+- Claude Code posiela xAI aj rolu `system` v `messages`, ktorú xAI odmieta. Appka preto
+  pri Grok relácii spustí malý lokálny proxy (`grok-proxy.cjs` v `claude-grok/`), ktorý
+  ju presunie do `system`; potrebuje `node` a `curl` (na Macu bývajú). Bez nich Grok
+  funguje len na obyčajný chat, nie na skilly.
 - ⚠️ Všetko, čo session prečíta alebo spustí, odchádza na servery xAI. Nepúšťaj ho na repá
   s osobnými údajmi ani s tajomstvami.
 

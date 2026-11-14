@@ -34,6 +34,27 @@ elif [ -n "$WHCC_GROK_KEY" ]; then
   export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$WHCC_GROK_CONTEXT"
   export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$WHCC_GROK_AUTOCOMPACT"
   export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 CC_NEW=1
+  # xAI neprijíma rolu "system" v messages (400 Invalid message role). Lokálny proxy
+  # ju presunie do top-level `system`; bez node/curl sa ide priamo na api.x.ai.
+  GROK_CFG="$WHCC_CONFIG_DIR"
+  if [ -n "$GROK_CFG" ] && [ -f "$GROK_CFG/grok-proxy.cjs" ] && command -v node >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+    GROK_STATE="$GROK_CFG/grok-proxy.port"
+    GROK_PORT=""
+    if [ -f "$GROK_STATE" ]; then
+      GROK_P=$(cat "$GROK_STATE" 2>/dev/null)
+      if [ -n "$GROK_P" ] && curl -sf -m 1 "http://127.0.0.1:$GROK_P/__health" 2>/dev/null | grep -q grok-proxy; then GROK_PORT="$GROK_P"; fi
+    fi
+    if [ -z "$GROK_PORT" ]; then
+      rm -f "$GROK_STATE"
+      GROK_PROXY_PORT=0 GROK_PROXY_STATE="$GROK_STATE" nohup node "$GROK_CFG/grok-proxy.cjs" >/dev/null 2>&1 &
+      GROK_I=0
+      while [ "$GROK_I" -lt 20 ] && [ ! -s "$GROK_STATE" ]; do sleep 0.1; GROK_I=$((GROK_I + 1)); done
+      GROK_P=$(cat "$GROK_STATE" 2>/dev/null)
+      if [ -n "$GROK_P" ] && curl -sf -m 1 "http://127.0.0.1:$GROK_P/__health" 2>/dev/null | grep -q grok-proxy; then GROK_PORT="$GROK_P"; fi
+    fi
+    if [ -n "$GROK_PORT" ]; then export ANTHROPIC_BASE_URL="http://127.0.0.1:$GROK_PORT"; fi
+    unset GROK_CFG GROK_STATE GROK_PORT GROK_P GROK_I
+  fi
 else
   case "$ANTHROPIC_BASE_URL" in
     *api.deepseek.com*)

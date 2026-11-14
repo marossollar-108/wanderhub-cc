@@ -123,6 +123,12 @@ keď zlyhá, klon sa zmaže.
   idú na zvolený model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` a autocompact okno sa nastavia
   podľa modelu a `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` (endpoint nepozná bety).
   Dáta odchádzajú na servery xAI.
+  xAI neprijíma rolu `system` v `messages` (Claude Code 2.1.325 ju posiela ako
+  mid-conversation system turn) → `400 Invalid message role`. Preto appka pri Grok
+  relácii zapíše `<config>/grok-proxy.cjs` a prológ spustí lokálny Node proxy (ak je
+  `node` aj `curl`), ktorý obsah system správ presunie do top-level `system`;
+  `ANTHROPIC_BASE_URL` potom mieri na `http://127.0.0.1:<voľný port>`. Bez node/curl
+  ide session priamo na `api.x.ai` — obyčajný chat prejde, skilly so system turnom nie.
 
 ---
 

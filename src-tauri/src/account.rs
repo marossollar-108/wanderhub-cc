@@ -170,6 +170,10 @@ pub fn prepare_launch(app: &AppState) -> Result<Launch, String> {
     let skip: &[&str] = if own_endpoint { &NOT_FOR_CLOUD } else { &[] };
     let share = share_setup_setting(&load_state_file(&app.state_path()));
     ensure_config_dir(&dir, &home_claude, share, skip)?;
+    // xAI neprijíma `role: "system"` v messages — proxy ju presunie do top-level `system`
+    if mode == AccountMode::Grok {
+        let _ = std::fs::write(dir.join("grok-proxy.cjs"), include_str!("../assets/grok-proxy.cjs"));
+    }
     if own_endpoint && share {
         match mode {
             AccountMode::DeepSeek => write_deepseek_settings(&home_claude, &dir)?,
