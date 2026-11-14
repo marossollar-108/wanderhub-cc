@@ -46,7 +46,7 @@ elif [ -n "$WHCC_GROK_KEY" ]; then
     fi
     if [ -z "$GROK_PORT" ]; then
       rm -f "$GROK_STATE"
-      GROK_PROXY_PORT=0 GROK_PROXY_STATE="$GROK_STATE" nohup node "$GROK_CFG/grok-proxy.cjs" >/dev/null 2>&1 &
+      GROK_PROXY_PORT=0 GROK_PROXY_STATE="$GROK_STATE" GROK_PROXY_LOG="$GROK_CFG/grok-proxy.log" nohup node "$GROK_CFG/grok-proxy.cjs" >>"$GROK_CFG/grok-proxy.log" 2>&1 &
       GROK_I=0
       while [ "$GROK_I" -lt 20 ] && [ ! -s "$GROK_STATE" ]; do sleep 0.1; GROK_I=$((GROK_I + 1)); done
       GROK_P=$(cat "$GROK_STATE" 2>/dev/null)
