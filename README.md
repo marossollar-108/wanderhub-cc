@@ -296,6 +296,27 @@ Bez tohto riadku sa skript v appke neukáže, takže pomocné skripty zostanú s
 
 ---
 
+## Remote z mobilu (telefón)
+
+Z telefónu vidíš **presne tie taby, ktoré sú na Macu**, a ktorýkoľvek otvoríš ako plnohodnotný
+terminál — píšeš, potvrdzuješ povolenia, spúšťaš zastavené session (pokračujú v konverzácii
+cez `--resume`) a zakladáš nové (Claude alebo čistý terminál).
+
+- Ide to **len cez tvoj Tailscale** — appka má vlastný server na `127.0.0.1`, zvonku ho
+  sprístupní `tailscale serve` s HTTPS certifikátom. Žiadny cloud, žiadny wrapper.
+  V Tailscale admin konzole raz treba zapnúť **HTTPS Certificates** aj **Serve**
+  (Nastavenia → Remote ukážu, ak niečo chýba, a dajú priamy odkaz).
+- **Spárovanie je jednorazové a bez QR:** telefón otvorí URL, na Macu vyskočí dialóg
+  s 6-miestnym kódom, povolíš (a PINom, ak ho máš). Ďalšie otvorenia sú okamžité.
+- Server beží od spustenia appky, appka sa spúšťa po prihlásení a na napájaní nenechá Mac
+  zaspať — takže to funguje aj vtedy, keď si Remote pred odchodom nestihneš zapnúť.
+
+**Ako začať:** Nastavenia → **Remote (mobil)**. Tam je URL, stav Tailscale, povolené loginy
+a zoznam schválených telefónov. Podrobný návod (admin konzola Tailscale, Android nastavenia,
+inštalácia PWA) je priamo v tej sekcii a v [`docs/spec.md`](docs/spec.md) → „Remote z mobilu“.
+
+---
+
 ## Aktualizácia
 
 Appky z GitHub releasu (Linux `.deb`, Mac z `macos-latest`) sa aktualizujú samy cez lištu

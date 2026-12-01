@@ -837,3 +837,28 @@
 .claude-tab-browser {
   opacity: 0.7;
 }
+
+/* Remote: telefón práve drží veľkosť terminálu — klik vráti veľkosť oknu */
+.claude-size-note {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.claude-size-note:hover {
+  border-color: var(--accent);
+}
+
+/* Remote: telefón je pripojený k tabu */
+.claude-tab-remote {
+  opacity: 0.9;
+}

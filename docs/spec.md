@@ -283,7 +283,10 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
     shareClaudeSetup: true,
     showTemplateBar: true,
     deepseekModel: "deepseek-flash", // režim deepseek: deepseek-flash | deepseek-v4-pro
-    grokModel: "grok-4.7"            // režim grok: grok-4.7 | grok-4.3 | grok-build-0.1
+    grokModel: "grok-4.7",           // režim grok: grok-4.7 | grok-4.3 | grok-build-0.1
+    remote: {                        // Remote z mobilu (v5), viď nižšie
+      enabled: true, port: null, launchAtLogin: true, preventSleep: true, allowedLogins: []
+    }
   },
   terminalThemes: [ /* vlastné témy, tvar nižšie */ ],
   templates: [ { id, name, content, mode: "insert" | "send", color } ],
@@ -340,6 +343,8 @@ v `tabLogic.js`.
 | `src/components/claude/*` + `src/styles/claude.css` | Claude panel |
 | `src/components/browser/BrowserPane.jsx` + `src/styles/browser.css` | Prehliadač (Linux) |
 | `src/components/settings/*` + `src/styles/settings.css` | Nastavenia |
+| `src/components/RemotePairDialog.jsx` — dialóg párovania telefónu (vlastník App) | Remote |
+| `remote.html`, `src/remote/*`, `src/styles/remote.css`, `public/sw.js` | Remote (PWA) |
 | `src-tauri/**` | Rust backend |
 
 `App.jsx`: horná lišta (štítok s menom appky vo farbe profilu, v režime `deepseek` štítok
@@ -485,6 +490,253 @@ okna. Jeden sheet = jedno webview s labelom `bw-<tabId>-<sheetId>`.
 Eventy: `browser-state` `{ label, url, title, loading }`, `browser-new-window`
 `{ label, url }`, `browser-download` `{ label, url, path, state }`, `browser-external`
 `{ label, url }`.
+
+---
+
+## Remote z mobilu (v5, 30. 11. 2026)
+
+Cieľ: z telefónu vidieť zoznam sessionov tejto appky (presne tie taby, ktoré sú na Macu)
+a otvoriť ktorýkoľvek z nich ako plnohodnotný terminál – písať, potvrdzovať, spustiť
+zastavenú session, založiť novú. Zatiaľ jeden používateľ (zadávateľka) a jeden telefón
+(Google Pixel 9 Pro, Android, Chrome); iné telefóny a ľudia sú fáza 3.
+
+Rozhodnutia: vlastný modul v appke, žiadny cudzí wrapper ani cloud relay; sieť = Tailscale;
+žiadne skenovanie QR – spárovanie má byť automatické; remote musí fungovať aj vtedy, keď ho
+pred odchodom „nestihne zapnúť“ → remote beží stále, appka sa spúšťa po prihlásení a nenechá
+Mac zaspať.
+
+### Architektúra
+
+```
+Pixel (Chrome PWA) ──Tailscale (WireGuard)──▶ Mac: tailscale serve :<port> (HTTPS, cert *.ts.net)
+                                                   │  pridá hlavičky Tailscale-User-Login, X-Forwarded-For
+                                                   ▼
+                                     WanderHUB CC: HTTP + WebSocket server na 127.0.0.1:<port>
+                                                   │
+                                     ten istý PTY register ako desktop (pty.rs)
+```
+
+Server beží v procese appky (Rust, `src-tauri/src/remote/`), počúva len na `127.0.0.1`.
+Zvonku je dostupný výhradne cez `tailscale serve`, ktorý dodá HTTPS s platným certifikátom
+(PWA a WebCrypto vyžadujú secure context) a identitu prihláseného používateľa tailnetu.
+Na `0.0.0.0` ani na tailnet IP sa nikdy nebinduje.
+
+Crates navyše: `axum` (s `ws`), `tokio`, `futures-util`, `sha2`, `base64`,
+`tauri-plugin-autostart`.
+
+PWA je druhý vstup Vite buildu (`remote.html` → `dist/remote.html`). Rust ju servíruje
+z pribalených assetov appky (`app.asset_resolver()`), nič sa nesťahuje z internetu.
+
+Každý profil (klon appky) má vlastný port a vlastnú PWA. Port sa vyberie pri prvom štarte
+z rozsahu 47801–47899 (prvý voľný) a uloží do `settings.remote.port`. Na telefóne je potom
+každý klon samostatná ikona „CC <name>“ vo farbe profilu (manifest generuje server dynamicky).
+
+### Tailscale – automatické nastavenie
+
+Pri štarte (a tlačidlom „Skontrolovať“ v Nastaveniach) appka:
+
+1. Nájde CLI: `tailscale` v PATH, inak `/Applications/Tailscale.app/Contents/MacOS/Tailscale`
+   (Linux: `/usr/bin/tailscale`). Chýba → stav `tailscaleMissing`, server beží aj tak
+   (lokálne), v Nastaveniach návod.
+2. `tailscale status --json` → `BackendState == "Running"`, `Self.DNSName`
+   (`<mac>.<tailnet>.ts.net`), prihlásený login (`User[Self.UserID].LoginName`).
+3. Ak je `settings.remote.allowedLogins` prázdne, predvyplní ho loginom Macu (e-mail sa
+   nikde v repe neukladá, len v `state.json` profilu).
+4. Zapne serve: `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`
+   (idempotentné). Zlyhá pre vypnuté HTTPS certifikáty v tailnete → stav `httpsCertsOff`, a pre nepovolené
+   Serve na tailnete → stav `serveDisabled` s odkazom do admin konzoly (DNS → HTTPS
+   Certificates / Serve). CLI pri nepovolenom Serve čaká, preto ho appka volá s časovým
+   limitom 20 s. Pri `remote.enabled = false`
+   appka svoje pravidlo zruší (`tailscale serve --https=<port> off`).
+
+URL pre telefón = `https://<Self.DNSName bez bodky na konci>:<port>/`.
+
+### Overenie (3 vrstvy, bez QR)
+
+- **Sieť:** dostupné len zo zariadení v tvojom tailnete (Tailscale prihlásený tým istým účtom).
+- **Identita Tailscale:** každá požiadavka musí mať hlavičku `Tailscale-User-Login` (pridáva
+  ju `tailscale serve`, zvonku sa podvrhnúť nedá) a jej hodnota musí byť v `allowedLogins`
+  (porovnanie bez ohľadu na veľkosť písmen). Navyše `Host` musí byť `<DNSName>:<port>`
+  (ochrana pred DNS rebindingom) a WebSocket `Origin` sa musí rovnať `https://<Host>`.
+  Inak 403 bez tela.
+- **Schválené zariadenie (jednorazovo, bez QR):**
+  - Prvé otvorenie URL z nového zariadenia → server vytvorí žiadosť: názov uzla z
+    `tailscale whois --json <IP z X-Forwarded-For>` (napr. `pixel-9-pro`), OS, login
+    a 6-miestny kód. Telefón ukáže „Čakám na schválenie na Macu… kód 482 913“.
+  - Appka na Macu ukáže dialóg (aj keď je okno skryté – vytiahne ho do popredia)
+    „Povoliť zariadeniu pixel-9-pro ovládať CC <name>? Kód 482 913“ → Povoliť / Zamietnuť.
+    Povolenie vyžaduje PIN, ak je nastavený (🔒 – zariadenie dostane plný terminál so
+    `--dangerously-skip-permissions`). Žiadosť platí 5 min.
+  - Po povolení telefón dostane token zariadenia (32 B náhodných, base64url) v cookie
+    `whcc_dev` (HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=90 dní, každé použitie
+    posúva platnosť). V `.secure.json` je len sha256 tokenu.
+  - Ďalšie otvorenia sú okamžité, bez akéhokoľvek kroku. Token platí len spolu so zhodným
+    loginom a uzlom Tailscale (ukradnutá cookie z iného uzla nestačí).
+  - Odvolanie: Nastavenia → Remote → zoznam zariadení → „Odobrať“ (okamžite zavrie aj
+    otvorené WebSockety daného zariadenia).
+
+Limity: max. 10 neúspešných požiadaviek / min na IP → 60 s blok; max. 3 čakajúce žiadosti
+o spárovanie naraz. Všetko podstatné ide do `<profil>/remote.log` (pripojenie, spárovanie,
+odvolanie, otvorenie/založenie tabu – nikdy obsah terminálu), rotácia pri 1 MB.
+
+### Vždy dostupné („nestihla som zapnúť“)
+
+- `settings.remote.enabled` je default `true`; server štartuje s appkou.
+- `settings.remote.launchAtLogin` (default `true`) → `tauri-plugin-autostart` (LaunchAgent).
+  Po prihlásení appka obnoví taby ako dnes (`restoreSessions`).
+- `settings.remote.preventSleep` (default `true`) → kým remote beží, appka drží
+  `caffeinate -s -w <pid appky>`. `-s` platí len na napájaní zo siete, na batérii Mac zaspí
+  normálne. Zatvorený notebook bez externého monitora zaspí vždy – to appka neobíde.
+
+### HTTP / WS API (všetko pod `/api`, JSON, len po overení)
+
+| metóda + cesta | odpoveď / správanie |
+|---|---|
+| `GET /`, `/manifest.webmanifest`, `/sw.js`, `/icon-*.png`, `/assets/*` | PWA (pre neschválené zariadenie stránka čakania na schválenie) |
+| `POST /api/pair` | vytvorí žiadosť → `{ requestId, code, deviceName }` |
+| `GET /api/pair/:requestId` | `{ state: "pending" \| "approved" \| "rejected" \| "expired" }`; pri approved nastaví cookie |
+| `GET /api/me` | `{ profile: { id, name, color, accountMode }, device: { id, name }, login }` |
+| `GET /api/tabs` | `{ tabs: RemoteTab[], groups, activeTabId, customThemes, defaultThemeId }` |
+| `GET /api/folders?q=` | `{ folders: string[] }` (podpriečinky `baseDir`) |
+| `POST /api/tabs` `{ kind: "claude" \| "shell", folder, label? }` | desktop založí tab → `{ tabId, running, kind, folder, label }` |
+| `POST /api/tabs/:tabId/start` | spustí zastavenú session (desktop urobí „Spustiť znova“ / `--resume`) |
+| `GET /api/templates` | `{ templates }` |
+| `WS /api/events` | `tabs-changed`, `tab-activity { tabId, activity, title }`, `tab-exit { tabId, code }`, `device-revoked` (socket sa zavrie) |
+| `WS /api/tabs/:tabId/term` | terminál, viď nižšie |
+
+`RemoteTab = { id, kind, label, color (vypočítaná ako tabColor), folder, groupId, pinned,
+running, activity: "working" | "waiting" | "idle" | "stopped", title, lastOutputAt, themeId }`.
+Taby `browser` a `login` sa neposielajú.
+
+### Terminál (`WS /api/tabs/:tabId/term`)
+
+- Server → klient: binárne rámce = surové bajty z PTY (rovnaké zlučovanie 32 KB / 8 ms);
+  textové rámce JSON `{ type: "size", cols, rows, owner: "desktop" | "remote" }`,
+  `{ type: "exit", code }`.
+- Pri pripojení: najprv `size`, potom replay z kruhového buffera (posledných 256 KB výstupu
+  daného PTY), potom živý výstup.
+- Klient → server: `{ type: "input", data }` (UTF-8), `{ type: "resize", cols, rows }`,
+  `{ type: "takeSize" }` / `{ type: "releaseSize" }`.
+- Veľkosť: PTY má jednu veľkosť. Default ju drží desktop; telefón ju prevezme tlačidlom
+  „Prispôsobiť mobilu“ (`takeSize` + `resize`) → Claude Code sa prekreslí na šírku telefónu.
+  Keď sa telefón odpojí alebo desktop dostane fokus/vstup v tom tabe, veľkosť sa vráti
+  desktopu (frontend zavolá `fit()` + `pty_resize`). Bez prevzatia telefón zobrazuje terminál
+  v pôvodnej šírke so zmenšeným písmom a vodorovným posunom.
+- Viac klientov na jeden tab je povolené (desktop + telefón vidia to isté naživo).
+
+### Zmeny v Rust backende
+
+- `pty.rs`: register PTY si k `ptyId` pamätá `tabId`, kruhový buffer 256 KB, posledný titulok
+  (parsovanie OSC 0/2 vo výstupe) a čas posledného výstupu. Výstup ide do Channel desktopu aj
+  do `tokio::sync::broadcast` pre remote klientov. Správanie desktopu sa nemení.
+- Desktop je stále jediný, kto spúšťa PTY (má Channel, tému, appearance, PIN logiku). Remote
+  o spustenie len požiada eventom a čaká (timeout 15 s) na PTY v registri.
+- `src-tauri/src/remote/`: `mod.rs` (stav, štart/stop, nastavenia, príkazy), `server.rs`
+  (axum routy, statické assety, WS), `auth.rs` (hlavičky, Host/Origin, limity),
+  `pair.rs` (žiadosti, kódy, cookie, zariadenia), `tailscale.rs` (CLI volania), `power.rs`
+  (`caffeinate`).
+
+### Nové Tauri príkazy
+
+| príkaz | vstup | výstup |
+|---|---|---|
+| `remote_status` | — | `{ enabled, running, port, url, error, tailscale: { found, running, login, dnsName, serveActive, httpsCertsOff, serveDisabled, serveEnableUrl }, devices, pending }` |
+| `remote_set_enabled` | `{ enabled }` | — (zapne/vypne server aj serve pravidlo) |
+| `remote_refresh_tailscale` | — | rovnaké ako `remote_status` |
+| `remote_pair_approve` 🔒 | `{ requestId }` | — |
+| `remote_pair_reject` | `{ requestId }` | — |
+| `remote_device_revoke` | `{ deviceId }` | — |
+| `remote_tab_ready` | `{ tabId, ptyId }` | — (desktop hlási, že tab na žiadosť remote beží) |
+| `remote_size_owner` | `{ tabId, owner: "desktop" }` | — (desktop si berie veľkosť späť) |
+
+Nové eventy z Rustu: `remote-pair-request { requestId, deviceName, login, code }`,
+`remote-open-tab { tabId }` (spusti zastavený tab), `remote-new-tab { tabId, kind, folder,
+label }` (založ tab s týmto id, neaktivuj ho na desktope), `remote-size { tabId, owner, cols,
+rows }`, `remote-clients { tabId, count }` (desktop ukáže pri tabe značku 📱).
+
+`state.json` – `settings.remote`:
+
+```json
+"remote": { "enabled": true, "port": null, "launchAtLogin": true, "preventSleep": true,
+            "allowedLogins": [] }   // prázdne = predvyplní sa loginom Macu z Tailscale
+```
+
+`.secure.json` – `remoteDevices: [ { id, name, login, nodeKey, tokenHash, createdAt,
+lastSeenAt } ]`.
+
+### Frontend desktopu
+
+- `src/api.js`: wrappery nových príkazov + `onRemotePairRequest`, `onRemoteOpenTab`,
+  `onRemoteNewTab`, `onRemoteSize`, `onRemoteClients`.
+- Claude panel: reaguje na `remote-open-tab` / `remote-new-tab` rovnako ako na klik (vrátane
+  `--resume`), potom `remote_tab_ready`. Značka 📱 v tabe. Pri `remote-size` s `owner:
+  "remote"` prekrytie „Veľkosť ovláda mobil – kliknutím vrátiť“.
+- Dialóg spárovania (`src/components/RemotePairDialog.jsx`, vlastník App) – viditeľný nad
+  čímkoľvek, aj nad Nastaveniami; s PIN poľom, ak je PIN nastavený a zamknutý.
+- Nastavenia → nová sekcia Remote (mobil): prepínač Zapnuté, stav Tailscale (zelené/červené
+  riadky s návodom na opravu), URL + „Kopírovať“, prepínače „Spúšťať po prihlásení“ a
+  „Nenechať Mac zaspať (na sieti)“, povolené loginy, zoznam zariadení s „Odobrať“, odkaz
+  „Ako nastaviť telefón“.
+
+### Mobilná PWA (`remote.html`, `src/remote/*`, `src/styles/remote.css`)
+
+Rovnaké fonty (`@fontsource`) a témy terminálu (`src/terminal/themes.js`), xterm.js
+s addon-fit a addon-unicode11 (bez webgl, na mobile canvas/DOM).
+
+- Obrazovka Sessiony: pripnuté navrchu, potom skupiny (nadpis vo farbe skupiny), riadok =
+  farebný pruh, label, priečinok, bodka aktivity (rovnaká logika ako `activity.js`),
+  „pred 3 min“. Živé cez WS `/api/events`. Ťuk = otvoriť, dlhý ťuk na zastavenú session =
+  „Spustiť“. Tlačidlo + Nová (Claude / Terminál, hľadanie priečinka).
+- Obrazovka Terminál: horná lišta (← späť, label, „Prispôsobiť mobilu“), xterm, nad
+  klávesnicou pás kláves Esc Tab ↑ ↓ ← → Ctrl-C ⏎ (Shift+Enter = nový riadok) / Šablóny.
+  Dole pole na písanie (natívna textarea – funguje diktovanie Gboardu a diakritika):
+  „Odoslať“ pošle text ako bracketed paste + `\r`. Písanie priamo do xtermu ostáva možné.
+- Service worker (`public/sw.js`) cachuje len kostru appky (nie dáta); bez spojenia stránka
+  „Mac je nedostupný“ + „Skúsiť znova“. Automatické opätovné pripojenie WebSocketu
+  (1 s → 2 s → 5 s → 10 s).
+- Manifest: name „CC <name>“, theme_color = farba profilu, display: standalone, ikony =
+  odznak profilu (server ich generuje z `base-1024.png`).
+
+### Nastavenie telefónu a Tailscale
+
+Raz v Tailscale admin konzole (`login.tailscale.com`):
+
+1. DNS → MagicDNS: zapnuté, HTTPS Certificates: Enable a Serve: Enable (bez Serve sa telefón nepripojí; appka v Nastaveniach ukáže priamy odkaz).
+2. Machines → Mac a Pixel → „…“ → Disable key expiry (inak sa po 180 dňoch uzol odhlási
+   a remote prestane fungovať práve vtedy, keď si preč).
+
+Na Macu: 3. Tailscale appka prihlásená, v jej nastaveniach Launch at login. 4. (Záloha
+k „Nenechať Mac zaspať“) Systémové nastavenia → Batéria → Možnosti → Zabrániť automatickému
+spánku na sieťovom adaptéri, keď je displej vypnutý.
+
+Na Pixeli 9 Pro: 5. Nainštalovať Tailscale z Google Play, prihlásiť sa tým istým Google
+účtom ako na Macu. 6. Nastavenia → Sieť a internet → VPN → ⚙ pri Tailscale → Vždy zapnutá
+VPN. „Blokovať pripojenia bez VPN“ nechať vypnuté. 7. Nastavenia → Aplikácie → Tailscale →
+Využitie batérie → Neobmedzené. 8. V Chrome otvoriť URL z Nastavení appky → na Macu potvrdiť
+dialóg s rovnakým kódom → v Chrome ⋮ → Inštalovať aplikáciu. 9. Pre každý klon appky
+zopakovať krok 8 (vlastná URL / port).
+
+### Fázy
+
+- **F1 (toto):** server, Tailscale serve, overenie + spárovanie, zoznam sessionov, terminál,
+  spustiť/založiť session, autostart, caffeinate, sekcia v Nastaveniach, PWA.
+- **F2:** push notifikácia „Claude čaká na odpoveď“ (Web Push cez VAPID – jediná vec, ktorá
+  ide mimo tailnet, cez FCM; obsah notifikácie len label tabu), poslať fotku z telefónu do
+  session (upload do `<profil>/paste/` → cesta do PTY), šablóny ako čipy.
+- **F3:** ďalšie telefóny a ľudia (iPhone – Safari PWA, ten istý kód; viac loginov
+  v `allowedLogins`, oprávnenie na úrovni tabu/skupiny).
+
+### Akceptačné kritériá F1
+
+- Z Pixelu cez mobilné dáta (nie Wi-Fi) sa po jednom potvrdení na Macu otvorí zoznam tabov
+  a ďalšie otvorenia sú bez akéhokoľvek kroku.
+- Požiadavka bez hlavičky Tailscale, s iným loginom, iným Host alebo z odvolaného zariadenia
+  = 403; na `0.0.0.0`/tailnet IP nič nepočúva (`lsof -iTCP -sTCP:LISTEN`).
+- Text napísaný na telefóne sa objaví v desktopovom tabe naživo a naopak.
+- Zastavená session sa z telefónu spustí s `--resume` a pokračuje v pôvodnej konverzácii.
+- Po reštarte Macu (bez prihlásenia sa do appky ručne) je remote dostupný do 1 min po
+  prihlásení používateľa do macOS.
+- Správanie desktopu bez pripojeného telefónu je identické s v4.
 
 ---
 

@@ -20,7 +20,7 @@ const DRAG_THRESHOLD = 5;
  * Ťahanie je na pointer eventoch, nie HTML5 drag&drop – okno má zapnutý
  * dragDropEnabled (kvôli pusteniu súborov) a ten HTML5 DnD v webview kazí.
  */
-export default function TabBar({ tabs, groups, activeId, runtime, actions, themes = [] }) {
+export default function TabBar({ tabs, groups, activeId, runtime, actions, themes = [], remoteClients = {} }) {
   const [editingTab, setEditingTab] = useState(null);
   const [editingGroup, setEditingGroup] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -285,6 +285,14 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
                 {t.kind === 'browser' && (
                   <span className="claude-tab-browser" title="Vstavaný prehliadač">
                     {'◎ '}
+                  </span>
+                )}
+                {(remoteClients[t.id] || 0) > 0 && (
+                  <span
+                    className="claude-tab-remote"
+                    title={`Telefón je pripojený k tomuto tabu (${remoteClients[t.id]})`}
+                  >
+                    📱{' '}
                   </span>
                 )}
                 {t.label}

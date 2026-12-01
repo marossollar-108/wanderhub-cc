@@ -65,6 +65,17 @@ export const accountLogout = () => invoke('account_logout');
 // provider = 'claude' | 'deepseek' | 'grok'; apiKey = DeepSeek/Grok kľúč pre nový klon (môže byť null)
 export const profileClone = (name, color, provider, apiKey) => invoke('profile_clone', { name, color, provider, apiKey });
 
+// --- Remote z mobilu (v5) ---
+export const remoteStatus = () => invoke('remote_status');
+export const remoteRefreshTailscale = () => invoke('remote_refresh_tailscale');
+export const remoteSetEnabled = (enabled) => invoke('remote_set_enabled', { enabled });
+// 🔒 párovanie vyžaduje odomknutý PIN
+export const remotePairApprove = (requestId) => invoke('remote_pair_approve', { requestId });
+export const remotePairReject = (requestId) => invoke('remote_pair_reject', { requestId });
+export const remoteDeviceRevoke = (deviceId) => invoke('remote_device_revoke', { deviceId });
+export const remoteTabReady = (tabId, ptyId) => invoke('remote_tab_ready', { tabId, ptyId });
+export const remoteSizeOwner = (tabId, owner) => invoke('remote_size_owner', { tabId, owner: owner || 'desktop' });
+
 // --- appka ---
 export const appOpen = (path) => invoke('app_open', { path });
 export const appQuit = () => invoke('app_quit');
@@ -81,3 +92,8 @@ export const onBrowserState = (cb) => listen('browser-state', (e) => cb(e.payloa
 export const onBrowserNewWindow = (cb) => listen('browser-new-window', (e) => cb(e.payload));
 export const onBrowserDownload = (cb) => listen('browser-download', (e) => cb(e.payload));
 export const onBrowserExternal = (cb) => listen('browser-external', (e) => cb(e.payload));
+export const onRemotePairRequest = (cb) => listen('remote-pair-request', (e) => cb(e.payload));
+export const onRemoteOpenTab = (cb) => listen('remote-open-tab', (e) => cb(e.payload));
+export const onRemoteNewTab = (cb) => listen('remote-new-tab', (e) => cb(e.payload));
+export const onRemoteSize = (cb) => listen('remote-size', (e) => cb(e.payload));
+export const onRemoteClients = (cb) => listen('remote-clients', (e) => cb(e.payload));
