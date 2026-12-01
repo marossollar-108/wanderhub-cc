@@ -11,13 +11,14 @@ pub mod clone;
 pub mod launcher;
 pub mod profile;
 pub mod pty;
+pub mod remote;
 pub mod secure;
 pub mod shell;
 pub mod state;
 pub mod update;
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, WindowEvent};
@@ -136,6 +137,8 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        // Remote z mobilu: appka sa má spúšťať po prihlásení, aby bol Mac dosiahnuteľný
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .setup(move |app| {
             #[cfg(target_os = "linux")]
             let (profile, data_dir, bundled) = {
@@ -168,7 +171,10 @@ pub fn run() {
                 ptys: Mutex::new(HashMap::new()),
                 unlocked_until: Mutex::new(None),
                 secure_lock: Mutex::new(()),
+                remote: Arc::new(remote::RemoteState::default()),
             });
+            // Remote: port sa vyberie ešte pred načítaním stavu frontendom (aby ho videl v state.json)
+            remote::init(app.handle());
             #[cfg(target_os = "macos")]
             app.set_menu(build_menu(app.handle())?)?;
             #[cfg(target_os = "linux")]
@@ -246,6 +252,14 @@ pub fn run() {
             browser::browser_close,
             browser::browser_suspend,
             browser::browser_state,
+            remote::remote_status,
+            remote::remote_refresh_tailscale,
+            remote::remote_set_enabled,
+            remote::remote_pair_approve,
+            remote::remote_pair_reject,
+            remote::remote_device_revoke,
+            remote::remote_tab_ready,
+            remote::remote_size_owner,
         ])
         .run(context)
         .expect("error while running tauri application");

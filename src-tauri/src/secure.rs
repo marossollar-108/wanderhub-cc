@@ -39,6 +39,21 @@ impl KeyProvider {
     }
 }
 
+/// Schválené zariadenie Remote z mobilu. Token v cookie sa nikdy neukladá, len jeho SHA-256.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemoteDevice {
+    pub id: String,
+    pub name: String,
+    pub login: String,
+    pub node_key: String,
+    pub token_hash: String,
+    /// Unix čas v sekundách.
+    pub created_at: u64,
+    /// Unix čas posledného použitia v sekundách (0 = ešte).
+    pub last_seen_at: u64,
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SecureFile {
@@ -47,6 +62,8 @@ pub struct SecureFile {
     pub failed_attempts: u32,
     /// Unix čas (s), do kedy je PIN zamknutý po zlých pokusoch.
     pub locked_until: u64,
+    /// Schválené telefóny pre Remote (šifrované nie sú, token je len hash).
+    pub remote_devices: Vec<RemoteDevice>,
 }
 
 fn now_secs() -> u64 {
@@ -167,6 +184,50 @@ pub fn store_grok_key(profile_id: &str, key: &str) -> Result<(), String> {
     entry(profile_id, KeyProvider::Grok)?
         .set_password(key)
         .map_err(|_| "Uloženie do Keychainu zlyhalo.".to_string())
+}
+
+/// Schválené telefóny (bez tokenov, len hashe).
+pub fn remote_devices(app: &AppState) -> Vec<RemoteDevice> {
+    let _g = app.secure_lock.lock().unwrap();
+    load(app).remote_devices
+}
+
+pub fn add_remote_device(app: &AppState, device: RemoteDevice) -> Result<(), String> {
+    let _g = app.secure_lock.lock().unwrap();
+    let mut f = load(app);
+    f.remote_devices.push(device);
+    save(app, &f)
+}
+
+/// Odoberie zariadenie; `true`, keď existovalo.
+pub fn remove_remote_device(app: &AppState, id: &str) -> Result<bool, String> {
+    let _g = app.secure_lock.lock().unwrap();
+    let mut f = load(app);
+    let before = f.remote_devices.len();
+    f.remote_devices.retain(|d| d.id != id);
+    let removed = f.remote_devices.len() != before;
+    if removed {
+        save(app, &f)?;
+    }
+    Ok(removed)
+}
+
+pub fn find_remote_device(app: &AppState, token_hash: &str) -> Option<RemoteDevice> {
+    let _g = app.secure_lock.lock().unwrap();
+    load(app).remote_devices.into_iter().find(|d| d.token_hash == token_hash)
+}
+
+/// Posunie `lastSeenAt`, ale zapisuje najviac raz za minútu (cookie ide s každou požiadavkou).
+pub fn touch_remote_device(app: &AppState, id: &str) {
+    let now = now_secs();
+    let _g = app.secure_lock.lock().unwrap();
+    let mut f = load(app);
+    let Some(d) = f.remote_devices.iter_mut().find(|d| d.id == id) else { return };
+    if now.saturating_sub(d.last_seen_at) < 60 {
+        return;
+    }
+    d.last_seen_at = now;
+    let _ = save(app, &f);
 }
 
 #[derive(Serialize)]
@@ -341,7 +402,7 @@ mod tests {
 
     #[test]
     fn serializacia_camel_case() {
-        let f = SecureFile { pin_hash: Some("x".into()), account_mode: Some("main".into()), failed_attempts: 2, locked_until: 5 };
+        let f = SecureFile { pin_hash: Some("x".into()), account_mode: Some("main".into()), failed_attempts: 2, locked_until: 5, remote_devices: vec![] };
         let v = serde_json::to_value(&f).unwrap();
         assert_eq!(v["pinHash"], "x");
         assert_eq!(v["failedAttempts"], 2);

@@ -43,6 +43,15 @@ export default function TerminalView({
   registerApi,
   onLoginDone,
   onOpenUrl,
+  // Remote z mobilu: tab sa má spustiť aj bez zobrazenia, reštart z telefónu,
+  // a stav „veľkosť ovláda mobil“ (klik vráti veľkosť desktopu).
+  forceStart = false,
+  restartToken = 0,
+  remoteOwner = false,
+  onReturnSize,
+  // tab vznikol na žiadosť telefónu → po spustení pošli serveru ptyId
+  notifyRemote = false,
+  onStarted,
 }) {
   const wrapRef = useRef(null);
   const containerRef = useRef(null);
@@ -53,6 +62,8 @@ export default function TerminalView({
   const firstSpawnRef = useRef(true);
   const seenExitsRef = useRef(new Map());
   const startRef = useRef(null);
+  // telefón požiadal o spustenie → aj pri vypnutom „obnoviť sessiony“ sa pokračuje v konverzácii
+  const forceResumeRef = useRef(false);
 
   // Najnovšie hodnoty pre callbacky, ktoré žijú dlhšie než jeden render
   const tabRef = useRef(tab);
@@ -68,6 +79,14 @@ export default function TerminalView({
   restoreRef.current = restoreSessions;
   const shownRef = useRef(shown);
   shownRef.current = shown;
+  const remoteOwnerRef = useRef(remoteOwner);
+  remoteOwnerRef.current = remoteOwner;
+  const onReturnSizeRef = useRef(onReturnSize);
+  onReturnSizeRef.current = onReturnSize;
+  const notifyRemoteRef = useRef(notifyRemote);
+  notifyRemoteRef.current = notifyRemote;
+  const onStartedRef = useRef(onStarted);
+  onStartedRef.current = onStarted;
 
   const [activated, setActivated] = useState(false);
   const [phase, setPhaseState] = useState('idle');
@@ -140,10 +159,11 @@ export default function TerminalView({
     const sessionId =
       kind === 'login' || kind === 'launcher' || kind === 'shell'
         ? null
-        : firstSpawnRef.current && !restoreRef.current
+        : firstSpawnRef.current && !restoreRef.current && !forceResumeRef.current
           ? null
           : sessionIdRef.current;
     firstSpawnRef.current = false;
+    forceResumeRef.current = false;
     try {
       const opts = { tabId: t.id, kind, folder: t.folder || '', cols: inst.term.cols, rows: inst.term.rows };
       if (kind !== 'shell') opts.sessionId = sessionId;
@@ -160,6 +180,7 @@ export default function TerminalView({
         return;
       }
       ptyIdRef.current = res.ptyId;
+      if (notifyRemoteRef.current) onStartedRef.current?.(t.id, res.ptyId);
       if (kind === 'claude' && res.sessionId && res.sessionId !== sessionIdRef.current) {
         sessionIdRef.current = res.sessionId;
         onSessionId(t.id, res.sessionId);
@@ -177,10 +198,29 @@ export default function TerminalView({
   }, [markEnded, onSessionId, setPhase]);
   startRef.current = start;
 
-  // Prvé zobrazenie → aktivácia (xterm sa vytvára až teraz)
+  // Prvé zobrazenie → aktivácia (xterm sa vytvára až teraz); telefón ho vie aktivovať aj na pozadí
   useEffect(() => {
-    if (shown && !activated) setActivated(true);
-  }, [shown, activated]);
+    if ((shown || forceStart) && !activated) {
+      // telefón požiadal o tento tab → aj pri vypnutom obnovovaní pokračuj v konverzácii
+      if (forceStart) forceResumeRef.current = true;
+      setActivated(true);
+    }
+  }, [shown, forceStart, activated]);
+
+  // Telefón požiadal o spustenie zastavenej session → pokračuj v konverzácii (--resume)
+  const restartRef = useRef(restartToken);
+  useEffect(() => {
+    if (restartToken === restartRef.current) return;
+    restartRef.current = restartToken;
+    forceResumeRef.current = true;
+    if (!activated) return; // vytvorenie terminálu spustí session samo
+    const phase = phaseRef.current;
+    if (phase === 'running' || phase === 'starting') {
+      forceResumeRef.current = false;
+      return;
+    }
+    startRef.current?.();
+  }, [restartToken, activated]);
 
   // Vytvorenie terminálu + spustenie session. Cleanup rieši aj React StrictMode (dvojitý efekt).
   useEffect(() => {
@@ -209,6 +249,8 @@ export default function TerminalView({
     });
 
     term.onData((data) => {
+      // píše sa na Macu → veľkosť terminálu patrí desktopu, nie mobilu
+      if (remoteOwnerRef.current) onReturnSizeRef.current?.(tabRef.current.id);
       if (running()) ptyWrite(ptyIdRef.current, data).catch(() => {});
     });
 
@@ -324,6 +366,8 @@ export default function TerminalView({
     registerApi(tabRef.current.id, {
       focus: () => term.focus(),
       ptyId: () => ptyIdRef.current,
+      // po návrate veľkosti z mobilu (remote-size owner desktop)
+      refit: () => fitAndSync(),
     });
 
     // Odložené, aby StrictMode nespustil session dvakrát
@@ -400,10 +444,19 @@ export default function TerminalView({
       ref={wrapRef}
       className={`claude-term-wrap${shown ? '' : ' hidden'}${pane ? ' pane' : ''}${pane?.index === 0 ? ' first' : ''}${pane && focused ? ' focused' : ''}`}
       style={pane ? { left: `${(pane.index * 100) / pane.count}%`, width: `${100 / pane.count}%` } : undefined}
-      // klik do panelu vedľa seba ho spraví aktívnym (šablóny, pustenie súboru, skratky idú doň)
-      onPointerDownCapture={() => pane && !focused && onActivate?.(tab.id)}
+      // klik do panelu vedľa seba ho spraví aktívnym (šablóny, pustenie súboru, skratky idú doň);
+      // klik počas „veľkosť ovláda mobil“ ju vráti desktopu
+      onPointerDownCapture={() => {
+        if (remoteOwner) onReturnSize?.(tab.id);
+        if (pane && !focused) onActivate?.(tab.id);
+      }}
     >
       <div ref={containerRef} className="claude-term" onContextMenu={onContextMenu} />
+      {remoteOwner && (
+        <button type="button" className="claude-size-note" onClick={() => onReturnSize?.(tab.id)}>
+          📱 Veľkosť ovláda mobil — kliknutím vrátiť
+        </button>
+      )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
       {isLogin && ended && exitCode === 0 && (
         <div className="claude-overlay">

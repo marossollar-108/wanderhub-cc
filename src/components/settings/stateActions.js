@@ -5,6 +5,15 @@ export function setSetting(key, value) {
   updateState((s) => (s.settings[key] === value ? s : { ...s, settings: { ...s.settings, [key]: value } }));
 }
 
+/** Nastavenie Remote (`settings.remote.<key>`). */
+export function setRemoteSetting(key, value) {
+  updateState((s) =>
+    s.settings.remote?.[key] === value
+      ? s
+      : { ...s, settings: { ...s.settings, remote: { ...s.settings.remote, [key]: value } } },
+  );
+}
+
 /** Upraví vlastnú tému podľa id; `fn(theme)` vráti novú tému. */
 export function patchTheme(id, fn) {
   updateState((s) => ({

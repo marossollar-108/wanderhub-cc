@@ -20,6 +20,14 @@ export function defaultState() {
       launchersDir: '~/Documents/GitHub/claudecode-setup/terminal',
       deepseekModel: DEFAULT_DEEPSEEK_MODEL, // len pre režim účtu DeepSeek
       grokModel: DEFAULT_GROK_MODEL, // len pre režim účtu Grok
+      // Remote z mobilu: server beží od štartu, port vyberie Rust pri prvom spustení
+      remote: {
+        enabled: true,
+        port: null,
+        launchAtLogin: true,
+        preventSleep: true,
+        allowedLogins: [], // prázdne = login tohto Macu (doplní Rust z Tailscale)
+      },
     },
     terminalThemes: [],
     templates: [],
@@ -45,7 +53,12 @@ function withDefaults(loaded) {
   return {
     ...d,
     ...l,
-    settings: { ...d.settings, ...(l.settings || {}) },
+    settings: {
+      ...d.settings,
+      ...(l.settings || {}),
+      // Remote má vlastný objekt — starší state.json nemusí mať všetky kľúče
+      remote: { ...d.settings.remote, ...((l.settings || {}).remote || {}) },
+    },
     terminalThemes: arr(l.terminalThemes, d.terminalThemes),
     templates: arr(l.templates, d.templates),
     tabs: arr(l.tabs, d.tabs),

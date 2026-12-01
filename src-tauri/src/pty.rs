@@ -1,9 +1,13 @@
 // PTY: spustenie claude cez login shell, zlučovaný surový výstup cez Channel, zápis, resize, kill.
+// Pre Remote z mobilu drží každé PTY aj kruhový buffer posledného výstupu (replay pri pripojení),
+// posledný titulok (aktivita) a broadcast pre WebSocket klientov.
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::io::{Read, Write};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -16,13 +20,138 @@ use crate::state::{
 
 const COALESCE_BYTES: usize = 32 * 1024;
 const COALESCE_WINDOW: Duration = Duration::from_millis(8);
+/// Koľko posledného výstupu sa posiela telefónu pri pripojení (replay).
+pub const RING_BYTES: usize = 256 * 1024;
 /// Pri koľkých tokenoch kontextu claude session spustí autocompact.
 const AUTO_COMPACT_WINDOW: &str = "350000";
+
+/// Čo z PTY zdieľa desktop, telefon a lišta tabov.
+pub struct PtyShared {
+    pub pty_id: String,
+    pub tab_id: String,
+    ring: Mutex<VecDeque<u8>>,
+    /// Živý výstup pre WebSocket klientov (26 KB/8 ms zlučovanie ako pre desktop).
+    pub output: tokio::sync::broadcast::Sender<Vec<u8>>,
+    /// Kód ukončenia procesu (telefon sa dozvie aj bez Tauri eventu).
+    pub exit: tokio::sync::broadcast::Sender<i64>,
+    title: Mutex<String>,
+    busy: AtomicBool,
+    worked: AtomicBool,
+    last_output: Mutex<Instant>,
+    /// Aktuálna veľkosť PTY (telefon ju dostane pri pripojení).
+    size: Mutex<(u16, u16)>,
+    /// Kto drží veľkosť: "desktop" (default) alebo "remote".
+    size_owner: Mutex<String>,
+}
+
+impl PtyShared {
+    fn new(pty_id: &str, tab_id: &str, cols: u16, rows: u16) -> Arc<Self> {
+        let (output, _) = tokio::sync::broadcast::channel(512);
+        let (exit, _) = tokio::sync::broadcast::channel(8);
+        Arc::new(Self {
+            pty_id: pty_id.to_string(),
+            tab_id: tab_id.to_string(),
+            ring: Mutex::new(VecDeque::with_capacity(RING_BYTES)),
+            output,
+            exit,
+            title: Mutex::new(String::new()),
+            busy: AtomicBool::new(false),
+            worked: AtomicBool::new(false),
+            last_output: Mutex::new(Instant::now()),
+            size: Mutex::new((cols.max(1), rows.max(1))),
+            size_owner: Mutex::new("desktop".into()),
+        })
+    }
+
+    /// Zapíše výstup do kruhového buffera a rozošle ho pripojeným telefónom.
+    fn push_output(&self, bytes: &[u8]) {
+        // broadcast ide ešte pod zámkom buffera, aby ring_and_subscribe nikdy
+        // nedostal ten istý výstup dvakrát (raz z buffera, raz z broadcastu)
+        let mut ring = self.ring.lock().unwrap();
+        ring.extend(bytes.iter().copied());
+        // nad limit zahoď najstaršie bajty (replay je len posledných 256 KB)
+        let over = ring.len().saturating_sub(RING_BYTES);
+        if over > 0 {
+            ring.drain(..over);
+        }
+        *self.last_output.lock().unwrap() = Instant::now();
+        let _ = self.output.send(bytes.to_vec());
+    }
+
+    /// Posledných `RING_BYTES` výstupu a odber živého výstupu bez duplikátu či medzery.
+    pub fn ring_and_subscribe(
+        &self,
+    ) -> (Vec<u8>, tokio::sync::broadcast::Receiver<Vec<u8>>) {
+        let ring = self.ring.lock().unwrap();
+        let rx = self.output.subscribe();
+        (ring.iter().copied().collect(), rx)
+    }
+
+    /// Posledných `RING_BYTES` výstupu (pre nové pripojenie telefónu).
+    pub fn ring_bytes(&self) -> Vec<u8> {
+        self.ring.lock().unwrap().iter().copied().collect()
+    }
+
+    /// Nový titulok z OSC 0/2; `true`, keď sa zmenil stav aktivity.
+    fn set_title(&self, next: &str) -> bool {
+        let mut title = self.title.lock().unwrap();
+        if *title == next {
+            return false;
+        }
+        let before = self.activity();
+        *title = next.to_string();
+        let busy = crate::remote::is_busy_title(next);
+        self.busy.store(busy, Ordering::Relaxed);
+        if busy {
+            self.worked.store(true, Ordering::Relaxed);
+        }
+        self.activity() != before
+    }
+
+    /// `working` | `waiting` | `idle` (rovnaká logika ako bodka v lište na Macu).
+    pub fn activity(&self) -> &'static str {
+        if self.busy.load(Ordering::Relaxed) {
+            "working"
+        } else if self.worked.load(Ordering::Relaxed) {
+            "waiting"
+        } else {
+            "idle"
+        }
+    }
+
+    pub fn title(&self) -> String {
+        self.title.lock().unwrap().clone()
+    }
+
+    /// Unix čas posledného výstupu v ms.
+    pub fn last_output_ms(&self) -> u64 {
+        let elapsed = self.last_output.lock().unwrap().elapsed();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        now.saturating_sub(elapsed.as_millis() as u64)
+    }
+
+    pub fn size(&self) -> (u16, u16) {
+        *self.size.lock().unwrap()
+    }
+
+    pub fn set_size(&self, cols: u16, rows: u16) {
+        *self.size.lock().unwrap() = (cols.max(1), rows.max(1));
+    }
+
+    pub fn owner(&self) -> String {
+        self.size_owner.lock().unwrap().clone()
+    }
+
+    pub fn set_owner(&self, owner: &str) {
+        *self.size_owner.lock().unwrap() = if owner == "remote" { "remote".into() } else { "desktop".into() };
+    }
+}
 
 pub struct PtyHandle {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    pub shared: Arc<PtyShared>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,6 +220,74 @@ fn coalesce_loop(rx: mpsc::Receiver<Vec<u8>>, mut send: impl FnMut(Vec<u8>) -> b
         if !send(buf) || closed {
             break;
         }
+    }
+}
+
+/// Hľadá titulky `ESC ] 0 ; … BEL` a `ESC ] 2 ; … ESC \` (Claude Code ich posiela pri práci).
+/// Stav prechádza medzi kúskami výstupu, pretože titulok môže prísť rozdelený.
+#[derive(Default)]
+pub struct TitleScanner {
+    state: u8,
+    kind: Option<u8>,
+    buf: Vec<u8>,
+}
+
+impl TitleScanner {
+    pub fn feed(&mut self, bytes: &[u8]) -> Option<String> {
+        let mut found = None;
+        for &b in bytes {
+            match self.state {
+                0 => {
+                    if b == 0x1b {
+                        self.state = 1;
+                    }
+                }
+                1 => match b {
+                    b']' => {
+                        self.state = 2;
+                        self.kind = None;
+                        self.buf.clear();
+                    }
+                    0x1b => {} // dva ESC za sebou
+                    _ => self.state = 0,
+                },
+                2 => match b {
+                    b'0' | b'2' => {
+                        self.kind = Some(b);
+                        self.state = 3;
+                    }
+                    _ => self.state = 0,
+                },
+                3 => {
+                    if b == b';' {
+                        self.buf.clear();
+                        self.state = 4;
+                    } else {
+                        self.state = 0;
+                    }
+                }
+                4 => {
+                    if b == 0x07 {
+                        if matches!(self.kind, Some(b'0' | b'2')) {
+                            found = Some(String::from_utf8_lossy(&self.buf).to_string());
+                        }
+                        self.state = 0;
+                        self.buf.clear();
+                    } else if b == 0x1b {
+                        if matches!(self.kind, Some(b'0' | b'2')) {
+                            found = Some(String::from_utf8_lossy(&self.buf).to_string());
+                        }
+                        self.state = 5;
+                        self.buf.clear();
+                    } else if self.buf.len() < 4096 {
+                        self.buf.push(b);
+                    }
+                }
+                // ESC \ za telom titulku — prvý znak po ESC zahodíme
+                _ => self.state = 0,
+            }
+        }
+        found
     }
 }
 
@@ -209,8 +406,9 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
     let killer = child.clone_killer();
 
     let pty_id = uuid::Uuid::new_v4().to_string();
+    let shared = PtyShared::new(&pty_id, &opts.tab_id, opts.cols, opts.rows);
 
-    // čítacie vlákno → zlučovač → Channel
+    // čítacie vlákno → zlučovač → Channel + kruhový buffer + broadcast pre telefón
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     std::thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
@@ -226,23 +424,42 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
         }
     });
     let (done_tx, done_rx) = mpsc::channel::<()>();
+    let stream_shared = shared.clone();
+    let stream_handle = handle.clone();
     std::thread::spawn(move || {
-        coalesce_loop(rx, |bytes| on_data.send(InvokeResponseBody::Raw(bytes)).is_ok());
+        let mut scanner = TitleScanner::default();
+        coalesce_loop(rx, |bytes| {
+            stream_shared.push_output(&bytes);
+            // titulok od Claude Code = pracuje / čaká (rovnaká logika ako bodka v lište)
+            if let Some(title) = scanner.feed(&bytes) {
+                if stream_shared.set_title(&title) {
+                    crate::remote::notify_activity(&stream_handle, &stream_shared);
+                }
+            }
+            on_data.send(InvokeResponseBody::Raw(bytes)).is_ok()
+        });
         let _ = done_tx.send(());
     });
 
     // čakanie na koniec procesu → pty-exit (až po odoslaní zvyšku výstupu)
     let exit_handle = handle.clone();
     let exit_id = pty_id.clone();
+    let exit_shared = shared.clone();
     std::thread::spawn(move || {
         let code = child.wait().map(|s| s.exit_code() as i64).unwrap_or(-1);
         let _ = done_rx.recv_timeout(Duration::from_millis(500));
         let app = exit_handle.state::<AppState>();
         app.ptys.lock().unwrap().remove(&exit_id);
+        // telefón sa o konci dozvie aj cez WebSocket, nielen z Tauri eventu
+        let _ = exit_shared.exit.send(code);
+        crate::remote::notify_exit(&exit_handle, &exit_shared, code);
         let _ = exit_handle.emit("pty-exit", serde_json::json!({ "ptyId": exit_id, "code": code }));
     });
 
-    app.ptys.lock().unwrap().insert(pty_id.clone(), PtyHandle { master: pair.master, writer, killer });
+    app.ptys.lock().unwrap().insert(
+        pty_id.clone(),
+        PtyHandle { master: pair.master, writer, killer, shared },
+    );
     Ok(SpawnResult { pty_id, session_id, resumed })
 }
 
@@ -257,20 +474,47 @@ pub async fn pty_spawn(
         .map_err(|e| e.to_string())?
 }
 
+/// Zápis do PTY (desktop aj telefón).
+pub fn write_pty(app: &AppState, pty_id: &str, data: &str) -> Result<(), String> {
+    let mut map = app.ptys.lock().unwrap();
+    let h = map.get_mut(pty_id).ok_or("Session už neexistuje.")?;
+    h.writer.write_all(data.as_bytes()).and_then(|_| h.writer.flush()).map_err(|e| format!("Zápis do terminálu zlyhal: {e}"))
+}
+
+/// Zmena veľkosti PTY (desktop aj telefón); veľkosť si pamätá aj pre nových klientov.
+pub fn resize_pty(app: &AppState, pty_id: &str, cols: u16, rows: u16) -> Result<(), String> {
+    let map = app.ptys.lock().unwrap();
+    let h = map.get(pty_id).ok_or("Session už neexistuje.")?;
+    h.master
+        .resize(PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 })
+        .map_err(|e| format!("Zmena veľkosti zlyhala: {e}"))?;
+    h.shared.set_size(cols, rows);
+    Ok(())
+}
+
+/// PTY bežiaci v tabu (pre Remote).
+pub fn shared_for_tab(app: &AppState, tab_id: &str) -> Option<Arc<PtyShared>> {
+    app.ptys
+        .lock()
+        .unwrap()
+        .values()
+        .find(|h| h.shared.tab_id == tab_id)
+        .map(|h| h.shared.clone())
+}
+
+/// Je v tabe spustená session?
+pub fn tab_running(app: &AppState, tab_id: &str) -> bool {
+    shared_for_tab(app, tab_id).is_some()
+}
+
 #[tauri::command]
 pub fn pty_write(app: tauri::State<'_, AppState>, pty_id: String, data: String) -> Result<(), String> {
-    let mut map = app.ptys.lock().unwrap();
-    let h = map.get_mut(&pty_id).ok_or("Session už neexistuje.")?;
-    h.writer.write_all(data.as_bytes()).and_then(|_| h.writer.flush()).map_err(|e| format!("Zápis do terminálu zlyhal: {e}"))
+    write_pty(&app, &pty_id, &data)
 }
 
 #[tauri::command]
 pub fn pty_resize(app: tauri::State<'_, AppState>, pty_id: String, cols: u16, rows: u16) -> Result<(), String> {
-    let map = app.ptys.lock().unwrap();
-    let h = map.get(&pty_id).ok_or("Session už neexistuje.")?;
-    h.master
-        .resize(PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 })
-        .map_err(|e| format!("Zmena veľkosti zlyhala: {e}"))
+    resize_pty(&app, &pty_id, cols, rows)
 }
 
 #[tauri::command]
@@ -322,5 +566,54 @@ mod tests {
         let total: usize = out.iter().map(|b| b.len()).sum();
         assert_eq!(total, 30 + COALESCE_BYTES);
         assert!(out.len() <= 2);
+    }
+
+    #[test]
+    fn titulok_z_osc_prechadza_medzi_kuskami() {
+        let mut s = TitleScanner::default();
+        assert_eq!(s.feed(b"\x1b]0;clau"), None);
+        assert_eq!(s.feed(b"de"), None);
+        assert_eq!(s.feed(b"\x07zvysok"), Some("claude".into()));
+        // OSC 2 s ukončením ESC \
+        assert_eq!(s.feed(b"\x1b]2;\xe2\x9c\xb3 hotovo\x1b\\x"), Some("✳ hotovo".into()));
+        // iné OSC sa ignorujú
+        assert_eq!(s.feed(b"\x1b]4;1;rgb:00/00/00\x07"), None);
+    }
+
+    #[test]
+    fn kruhovy_buffer_drzi_poslednych_256kb() {
+        let sh = PtyShared::new("p", "t", 80, 24);
+        sh.push_output(&[1u8; RING_BYTES + 10]);
+        let ring = sh.ring_bytes();
+        assert_eq!(ring.len(), RING_BYTES);
+        assert_eq!(ring[ring.len() - 1], 1);
+        sh.push_output(&[2u8]);
+        let ring = sh.ring_bytes();
+        assert_eq!(ring.len(), RING_BYTES);
+        assert_eq!(ring[ring.len() - 1], 2);
+    }
+
+    #[test]
+    fn aktivita_podla_titulku() {
+        let sh = PtyShared::new("p", "t", 80, 24);
+        assert_eq!(sh.activity(), "idle");
+        sh.set_title("◐ pracujem");
+        assert_eq!(sh.activity(), "working");
+        sh.set_title("✳ čakám");
+        assert_eq!(sh.activity(), "waiting");
+        // rovnaký titulok dvakrát nehlási zmenu aktivity
+        assert!(!sh.set_title("✳ čakám"));
+    }
+
+    #[test]
+    fn vlastnik_velkosti() {
+        let sh = PtyShared::new("p", "t", 80, 24);
+        assert_eq!(sh.owner(), "desktop");
+        sh.set_owner("remote");
+        assert_eq!(sh.owner(), "remote");
+        sh.set_owner("čokoľvek");
+        assert_eq!(sh.owner(), "desktop");
+        sh.set_size(120, 40);
+        assert_eq!(sh.size(), (120, 40));
     }
 }

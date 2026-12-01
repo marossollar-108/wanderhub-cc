@@ -3,11 +3,12 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::profile::Profile;
 use crate::pty::PtyHandle;
+use crate::remote::RemoteState;
 
 /// Zdieľaný stav spravovaný Tauri-om.
 pub struct AppState {
@@ -19,6 +20,8 @@ pub struct AppState {
     pub unlocked_until: Mutex<Option<Instant>>,
     /// Serializuje čítanie a zápis `.secure.json`.
     pub secure_lock: Mutex<()>,
+    /// Remote z mobilu: server, zariadenia, párovanie (viď `remote/mod.rs`).
+    pub remote: Arc<RemoteState>,
 }
 
 impl AppState {
@@ -148,7 +151,10 @@ pub fn state_save(app: tauri::State<'_, AppState>, state: Value) -> Result<(), S
         return Err("Stav musí byť objekt.".into());
     }
     let bytes = serde_json::to_vec_pretty(&state).map_err(|e| format!("Stav sa nepodarilo serializovať: {e}"))?;
-    write_atomic(&app.state_path(), &bytes, None)
+    write_atomic(&app.state_path(), &bytes, None)?;
+    // telefón si má hneď obnoviť zoznam tabov (nový/zmenený tab, farba, skupina)
+    crate::remote::tabs_changed(&app);
+    Ok(())
 }
 
 #[cfg(test)]

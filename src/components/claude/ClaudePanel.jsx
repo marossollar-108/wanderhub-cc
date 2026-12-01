@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { ptyKill, ptyWrite } from '../../api.js';
+import { ptyKill, ptyWrite, remoteSizeOwner, remoteTabReady, onRemoteNewTab, onRemoteOpenTab, onRemoteSize, onRemoteClients } from '../../api.js';
 import { isLinux, matchShortcut, tabShortcutIndex, shortcutLabel } from '../../platform.js';
 import { useAppState, updateState, getState } from '../../store.js';
 import { BUILTIN_THEMES, resolveTabTheme } from '../../terminal/themes.js';
@@ -51,6 +51,11 @@ export default function ClaudePanel({ isVisible }) {
     return s.tabs.some((t) => t.id === s.activeTabId) ? s.activeTabId : s.tabs[0]?.id ?? null;
   });
   const [runtime, setRuntime] = useState({}); // tabId -> { status, ptyId }
+  // Remote z mobilu: ktoré taby treba spustiť (rastúci token = reštart), čí telefón drží
+  // veľkosť terminálu a koľko telefónov je pripojených na ktorý tab.
+  const [remoteRun, setRemoteRun] = useState({});
+  const [remoteSize, setRemoteSize] = useState({});
+  const [remoteClients, setRemoteClients] = useState({});
   const [dialog, setDialog] = useState(null);
   const [dropActive, setDropActive] = useState(false);
   const [host, setHost] = useState(null);
@@ -195,6 +200,66 @@ export default function ClaudePanel({ isVisible }) {
     setActiveId(id);
   }, []);
 
+  // --- Remote z mobilu ---
+  // Nový tab z telefónu: založ ho, ale neaktivuj ho na desktope; spustí sa na pozadí.
+  const createRemoteTab = useCallback((p) => {
+    const id = p?.tabId;
+    if (!id || getState().tabs.some((t) => t.id === id)) return;
+    const tab =
+      p.kind === 'shell'
+        ? { id, kind: 'shell', label: p.label || 'Terminál', color: null, folder: p.folder || '', groupId: null }
+        : { id, label: p.label || 'Claude', color: null, folder: p.folder || '', groupId: null, sessionId: null };
+    updateState((s) => ({ ...s, tabs: [...s.tabs, tab] }));
+    setRemoteRun((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
+  }, []);
+
+  // Telefón chce spustiť zastavenú session → terminál v tabu ju spustí s --resume.
+  const requestRemoteRun = useCallback((id) => {
+    if (!id || !getState().tabs.some((t) => t.id === id)) return;
+    setRemoteRun((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
+  }, []);
+
+  // „Veľkosť ovláda mobil“ → klik vráti veľkosť tomuto oknu.
+  const returnSize = useCallback((tabId) => {
+    remoteSizeOwner(tabId, 'desktop').catch(() => {});
+    apisRef.current[tabId]?.refit?.();
+    setRemoteSize((prev) => {
+      if (!prev[tabId]) return prev;
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+  }, []);
+
+  // Desktop sa pripája k serveru raz; handlery čítajú store, nie uzavretý stav.
+  useEffect(() => {
+    const unlisteners = [
+      onRemoteNewTab((p) => createRemoteTab(p)),
+      onRemoteOpenTab((p) => requestRemoteRun(p?.tabId)),
+      onRemoteSize((p) => {
+        setRemoteSize((prev) => {
+          const next = { ...prev };
+          if (p?.owner === 'remote') next[p.tabId] = 'remote';
+          else delete next[p.tabId];
+          return next;
+        });
+        // telefón pustil veľkosť → desktop sa prepočíta a pošle pty_resize
+        if (p?.owner === 'desktop') apisRef.current[p.tabId]?.refit?.();
+      }),
+      onRemoteClients((p) => {
+        setRemoteClients((prev) => ({ ...prev, [p.tabId]: p.count || 0 }));
+      }),
+    ];
+    return () => {
+      unlisteners.forEach((u) => u.then((fn) => fn()));
+    };
+  }, [createRemoteTab, requestRemoteRun]);
+
+  // Tab spustený na žiadosť telefónu → server dostane ptyId (inak by čakal do timeoutu).
+  const notifyRemoteStarted = useCallback((tabId, ptyId) => {
+    remoteTabReady(tabId, ptyId).catch(() => {});
+  }, []);
+
   const doClose = (id) => {
     const rt = runtimeRef.current[id];
     if (rt?.ptyId && (rt.status === 'running' || rt.status === 'starting')) ptyKill(rt.ptyId).catch(() => {});
@@ -220,6 +285,14 @@ export default function ClaudePanel({ isVisible }) {
     const { [id]: _removed, ...rest } = runtimeRef.current;
     runtimeRef.current = rest;
     setRuntime(rest);
+    // remote stav zatvoreného tabu už netreba (posledný telefón sa odpojí sám)
+    const drop = (obj) => {
+      const { [id]: _x, ...keep } = obj;
+      return keep;
+    };
+    setRemoteRun(drop);
+    setRemoteSize(drop);
+    setRemoteClients(drop);
   };
 
   const requestClose = (id) => {
@@ -450,6 +523,7 @@ export default function ClaudePanel({ isVisible }) {
               runtime={runtime}
               actions={barActions}
               themes={allThemes}
+              remoteClients={remoteClients}
             />
             <FontZoom
               zoom={settings.fontZoom || 0}
@@ -502,6 +576,12 @@ export default function ClaudePanel({ isVisible }) {
               onSessionId={onSessionId}
               registerApi={registerApi}
               onOpenUrl={(uri, ev) => openTerminalLink(uri, ev, t.id)}
+              forceStart={Boolean(remoteRun[t.id])}
+              restartToken={remoteRun[t.id] || 0}
+              remoteOwner={remoteSize[t.id] === 'remote'}
+              onReturnSize={returnSize}
+              notifyRemote={Boolean(remoteRun[t.id])}
+              onStarted={notifyRemoteStarted}
               onLoginDone={(id) => {
                 doClose(id);
                 setDialog({ type: 'new' });

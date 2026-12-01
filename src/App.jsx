@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { profileGet, onCloseRequested, appQuit, updateCheck, updateInstall, updateRestart } from './api.js';
+import { profileGet, onCloseRequested, appQuit, updateCheck, updateInstall, updateRestart, onRemotePairRequest } from './api.js';
 import { isLinux, isMac } from './platform.js';
 import { busyTabIds } from './components/claude/activity.js';
 import { readableText } from './components/claude/tabLogic.js';
@@ -8,6 +8,7 @@ import { appLabel, engineOf, windowTitle } from './profileLabel.js';
 import { getState, useAppState, flushSave } from './store.js';
 import ClaudePanel from './components/claude/ClaudePanel.jsx';
 import Settings from './components/settings/Settings.jsx';
+import RemotePairDialog from './components/RemotePairDialog.jsx';
 
 const DEFAULT_PROFILE = { id: 'main', name: 'Hlavný', color: '#EB002F', accountMode: 'main' };
 
@@ -164,6 +165,7 @@ export default function App() {
   const [view, setView] = useState('claude'); // 'claude' | 'settings'
   const [settingsSection, setSettingsSection] = useState('appearance');
   const [profile, setProfile] = useState(null); // null = ešte sa načítava, titulok ostáva z Rustu
+  const [pairRequest, setPairRequest] = useState(null); // žiadosť telefónu o spárovanie
   const appTheme = useAppState((s) => s.settings.appTheme);
   const deepseekModel = useAppState((s) => s.settings.deepseekModel);
   const grokModel = useAppState((s) => s.settings.grokModel);
@@ -226,6 +228,14 @@ export default function App() {
     };
   }, []);
 
+  // Telefón sa chce pripojiť — dialóg patrí App, aby bol nad čímkoľvek (aj Nastaveniami).
+  useEffect(() => {
+    const unlisten = onRemotePairRequest(setPairRequest);
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
   const openLoginTab = () => {
     setView('claude');
     window.dispatchEvent(new CustomEvent('whcc:open-login-tab'));
@@ -279,6 +289,7 @@ export default function App() {
           </div>
         )}
       </main>
+      {pairRequest && <RemotePairDialog request={pairRequest} onClose={() => setPairRequest(null)} />}
     </div>
   );
 }
