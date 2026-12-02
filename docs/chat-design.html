@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatový režim — návrh</title>
+<style>
+/* Návrh chatového režimu: desktop (ChatView) a mobil (Remote PWA). Statická ukážka, nič nevolá. */
+:root {
+  --page: #f1f1f3;
+  --page-text: #1a1a1a;
+  --page-muted: #6b6b73;
+  --accent: #eb002f;
+  --accent-text: #fff;
+  --font-ui: 'Montserrat', -apple-system, 'Helvetica Neue', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) { --page: #070708; --page-text: #e8e8ec; --page-muted: #9a9aa3; }
+}
+:root[data-theme='dark'] { --page: #070708; --page-text: #e8e8ec; --page-muted: #9a9aa3; }
+
+/* témy jednotlivých obrazoviek (nezávisle od stránky) */
+.light {
+  --bg: #fff; --surface: #f6f6f7; --surface-2: #ececee; --border: #dcdce0;
+  --text: #1a1a1a; --muted: #6b6b73; --danger: #c4001f; --ok: #1a7f37;
+  --add: rgba(46,160,67,.16); --add-t: #1a7f37; --del: rgba(248,81,73,.14); --del-t: #cf222e;
+}
+.dark {
+  --bg: #0f0f11; --surface: #1a1a1e; --surface-2: #26262c; --border: #33333a;
+  --text: #e8e8ec; --muted: #9a9aa3; --danger: #f4616f; --ok: #56d364;
+  --add: rgba(46,160,67,.22); --add-t: #7ee2a0; --del: rgba(248,81,73,.2); --del-t: #ff9a94;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--page-text);
+  font-family: var(--font-ui); -webkit-font-smoothing: antialiased;
+}
+.page { max-width: 1240px; margin: 0 auto; padding: 32px 16px 64px; }
+.page h1 { font-size: 26px; margin: 0 0 6px; }
+.page h2 { font-size: 18px; margin: 44px 0 6px; }
+.page p.lead { color: var(--page-muted); margin: 0 0 22px; font-size: 14px; line-height: 1.55; max-width: 760px; }
+.toggle { float: right; font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--page-text) 20%, transparent); background: none; color: inherit; cursor: pointer; }
+
+/* ---------- desktop okno ---------- */
+.win {
+  background: var(--bg); color: var(--text); border-radius: 12px; overflow: hidden;
+  border: 1px solid var(--border); box-shadow: 0 20px 60px rgba(0,0,0,.18);
+  display: flex; flex-direction: column; height: 760px;
+}
+.win-top { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px;
+  background: var(--surface); border-bottom: 1px solid var(--border); font-size: 12px; }
+.lights { display: flex; gap: 6px; }
+.lights i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; }
+.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.badge { background: var(--accent); color: var(--accent-text); font-weight: 700; padding: 3px 8px; border-radius: 6px; font-size: 11px; }
+.tabs { display: flex; gap: 4px; flex: 1; min-width: 0; overflow: hidden; }
+.tab { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 7px; color: var(--muted); white-space: nowrap; }
+.tab.on { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--border); }
+.tab .bar { width: 3px; height: 14px; border-radius: 2px; background: var(--c, var(--muted)); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.busy { background: var(--accent); animation: pulse 1.2s infinite; }
+.dot.ok { background: var(--ok); }
+@keyframes pulse { 50% { opacity: .35; } }
+
+.head { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.head b { font-weight: 600; }
+.chip { padding: 2px 8px; border-radius: 999px; background: var(--surface-2); font: 11px var(--font-mono); white-space: nowrap; }
+.chip.m { color: var(--muted); }
+.sp { flex: 1; }
+.btn { font: 500 12px var(--font-ui); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); }
+
+.list { flex: 1; overflow: hidden; padding: 20px 0 8px; }
+.col { max-width: 860px; margin: 0 auto; padding: 0 20px; }
+.msg { margin: 0 0 16px; }
+.msg.u { display: flex; justify-content: flex-end; }
+.bubble { max-width: 85%; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--surface-2); font-size: 14px; line-height: 1.5; }
+.md { font-size: 14px; line-height: 1.6; }
+.md p { margin: 0 0 8px; }
+.md ul { margin: 0 0 8px; padding-left: 22px; }
+.md h3 { font-size: 15px; margin: 12px 0 6px; }
+code { font-family: var(--font-mono); font-size: .88em; padding: 1px 5px; border-radius: 4px; background: var(--surface-2); }
+.notice { text-align: center; font-size: 12px; color: var(--muted); margin: 0 0 14px; }
+.result { font-size: 11px; color: var(--muted); margin: -4px 0 18px; }
+
+.tool { margin: 6px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; font-size: 12.5px; }
+.tool-h { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+.tool-i { width: 18px; text-align: center; font: 11px var(--font-mono); color: var(--muted); }
+.tool-n { font-weight: 600; }
+.tool-s { flex: 1; min-width: 0; color: var(--muted); font: 11.5px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ok-t { color: var(--ok); }
+.spin { width: 10px; height: 10px; border: 2px solid var(--muted); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.tool-b { border-top: 1px solid var(--border); background: var(--bg); }
+pre { margin: 0; padding: 8px 12px; font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.cmd { font-weight: 600; border-bottom: 1px dashed var(--border); }
+.diff { font: 12px/1.5 var(--font-mono); padding: 4px 0; }
+.diff div { display: flex; white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 12px; }
+.diff span { width: 22px; flex: none; text-align: center; opacity: .7; }
+.diff .a { background: var(--add); color: var(--add-t); }
+.diff .d { background: var(--del); color: var(--del-t); }
+.todos { margin: 6px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+.todo { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.todo.done { color: var(--muted); text-decoration: line-through; }
+.todo.now { font-weight: 600; }
+.ck { width: 13px; height: 13px; border: 1.5px solid var(--muted); border-radius: 3px; flex: none; }
+.ck.on { background: var(--ok); border-color: var(--ok); }
+.ck.half { border-color: var(--accent); background: linear-gradient(135deg, var(--accent) 50%, transparent 50%); }
+.typing { display: flex; gap: 4px; padding: 2px 0 10px; }
+.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: pulse 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+
+.composer { padding: 10px 0 14px; border-top: 1px solid var(--border); }
+.tpl { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.tpl span { font-size: 11.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.input { display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 14px; border: 1px solid var(--accent); border-radius: 14px; background: var(--surface); }
+.input .ph { flex: 1; color: var(--muted); font-size: 14px; padding: 5px 0; }
+.send { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-text);
+  display: grid; place-items: center; font-weight: 700; flex: none; }
+.send.stop { background: var(--text); color: var(--bg); font-size: 11px; }
+
+/* ---------- telefóny ---------- */
+.phones { display: flex; gap: 40px; justify-content: center; flex-wrap: wrap; }
+.phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.phone-wrap figcaption { font-size: 13px; color: var(--page-muted); text-align: center; max-width: 340px; line-height: 1.5; }
+.phone {
+  width: 340px; height: 720px; border-radius: 46px; padding: 11px; background: #111;
+  box-shadow: 0 24px 60px rgba(0,0,0,.28), inset 0 0 0 2px #2a2a2e;
+}
+.screen { position: relative; width: 100%; height: 100%; border-radius: 36px; overflow: hidden;
+  background: var(--bg); color: var(--text); display: flex; flex-direction: column; font-size: 15px; }
+.status { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; font-size: 13px; font-weight: 600; }
+.island { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: 96px; height: 26px; border-radius: 14px; background: #000; }
+.m-head { display: flex; align-items: center; gap: 10px; padding: 6px 12px 10px; border-bottom: 1px solid var(--border); }
+.m-back { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); font-size: 18px; }
+.m-title { flex: 1; min-width: 0; }
+.m-title b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-title small { display: flex; white-space: nowrap; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+.seg { display: flex; background: var(--surface); border-radius: 8px; padding: 2px; font-size: 11.5px; font-weight: 600; }
+.seg span { padding: 4px 8px; border-radius: 6px; color: var(--muted); }
+.seg span.on { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.m-list { flex: 1; overflow: hidden; padding: 14px 12px 6px; display: flex; flex-direction: column; justify-content: flex-end; }
+.m-list .bubble { font-size: 14.5px; }
+.m-list .md { font-size: 14.5px; }
+.m-list .tool-s { font-size: 11px; }
+.m-tpl { display: flex; gap: 6px; padding: 8px 12px 0; overflow: hidden; }
+.m-tpl span { font-size: 12px; padding: 6px 11px; border-radius: 999px; background: var(--surface); white-space: nowrap; }
+.m-comp { padding: 8px 12px 26px; }
+.m-comp .input { border-radius: 22px; padding: 6px 6px 6px 14px; border-color: var(--border); }
+.m-comp .send { width: 34px; height: 34px; }
+.home { position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%); width: 120px; height: 5px; border-radius: 3px; background: var(--text); opacity: .5; }
+
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 30px; }
+.note { padding: 14px 16px; border-radius: 10px; background: color-mix(in srgb, var(--page-text) 5%, transparent); font-size: 13px; line-height: 1.55; }
+.note b { display: block; margin-bottom: 4px; }
+@media (max-width: 700px) { .win { height: auto; } .tabs .tab:not(.on) { display: none; } .phone { transform: scale(.92); } }
+</style>
+</head>
+<body>
+<div class="page">
+  <button class="toggle" onclick="var r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Svetlé / tmavé pozadie</button>
+  <h1>Chatový režim — návrh</h1>
+  <p class="lead">Ten istý Claude Code, rovnaké sessiony aj nástroje, iba namiesto mriežky znakov chat.
+    Hore je desktop (prototyp už je v kóde, vetva <code>ccr-b8b2784a-0k6g8x</code>). Dole je návrh, ako by rovnaký tab
+    vyzeral v mobile cez Remote — <b>ten zatiaľ nie je naprogramovaný</b>, ide len o ukážku.</p>
+
+  <h2>Desktop — tab v chatovom zobrazení</h2>
+  <p class="lead">Farby a písmo berie z témy appky. Úpravy súborov sú rozbalené s diffom, ostatné nástroje sú zbalené
+    do jedného riadku a rozbalia sa kliknutím.</p>
+
+  <div class="win dark">
+    <div class="win-top">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <span class="badge">WanderHUB CC</span>
+      <div class="tabs">
+        <div class="tab on" style="--c:#eb002f"><span class="bar"></span><span class="dot busy"></span>wanderhub-cc</div>
+        <div class="tab" style="--c:#3b82f6"><span class="bar"></span><span class="dot ok"></span>KOMPAS</div>
+        <div class="tab" style="--c:#a855f7"><span class="bar"></span><span class="dot"></span>LAMAON</div>
+      </div>
+      <span class="chip m">A− A+</span>
+    </div>
+    <div class="head">
+      <span class="dot busy"></span><b>wanderhub-cc</b>
+      <span class="chip">claude-opus-5-5</span><span class="chip m">$0.042</span>
+      <span class="sp"></span><span class="btn">Terminál</span>
+    </div>
+    <div class="list">
+      <div class="col">
+        <div class="msg u"><div class="bubble">Ahoj, čo robí tento projekt?</div></div>
+        <div class="msg md"><p>Je to desktopová appka s <b>Claude Code</b> sessionmi v taboch.</p></div>
+        <div class="notice">Pokračovanie konverzácie</div>
+        <div class="msg u"><div class="bubble">Oprav timeout v ptyKill a spusti testy</div></div>
+        <div class="msg">
+          <div class="md"><p>Pozriem sa na to. Najprv si <b>prečítam</b> súbor <code>src/api.js</code> a spustím testy.</p></div>
+          <div class="todos">
+            <div class="todo done"><span class="ck on"></span>Prečítať api.js</div>
+            <div class="todo now"><span class="ck half"></span>Opravujem timeout</div>
+            <div class="todo"><span class="ck"></span>Spustiť testy</div>
+          </div>
+          <div class="tool"><div class="tool-h"><span class="tool-i">›_</span><span class="tool-n">Bash</span><span class="tool-s">Spustiť testy</span><span class="ok-t">✓</span></div></div>
+          <div class="tool">
+            <div class="tool-h"><span class="tool-i">✎</span><span class="tool-n">Edit</span><span class="tool-s">…/wanderhub-cc/src/api.js</span><span class="ok-t">✓</span></div>
+            <div class="tool-b"><div class="diff">
+              <div class="a"><span>+</span>// zabije PTY aj s potomkami</div>
+              <div><span> </span>export const ptyKill = (ptyId) =&gt;</div>
+              <div class="d"><span>-</span>  invoke('pty_kill', { ptyId });</div>
+              <div class="a"><span>+</span>  invoke('pty_kill', { ptyId, tree: true });</div>
+            </div></div>
+          </div>
+          <div class="tool"><div class="tool-h"><span class="tool-i">›_</span><span class="tool-n">Bash</span><span class="tool-s">npm test -- --reporter dot</span><span class="spin"></span></div></div>
+          <div class="typing"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div>
+    <div class="composer"><div class="col">
+      <div class="tpl"><span>Commit &amp; push</span><span>Spusti testy</span><span>Zhrň zmeny</span></div>
+      <div class="input"><span class="ph">Napíš správu pre Claude…</span><span class="send stop">■</span></div>
+    </div></div>
+  </div>
+
+  <h2>Mobil — Remote v chatovom zobrazení (návrh)</h2>
+  <p class="lead">Na telefóne je chat oveľa praktickejší ako terminál: netreba riešiť šírku stĺpcov ani prevzatie
+    veľkosti okna, text sa zalomí sám a karty nástrojov sú zbalené, takže sa zmestí viac.
+    Prepínač <b>Chat / Terminál</b> ostáva v hlavičke pre veci, ktoré chat nevie.</p>
+
+  <div class="phones">
+    <figure class="phone-wrap" style="margin:0">
+      <div class="phone"><div class="screen dark">
+        <div class="island"></div>
+        <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="m-head">
+          <span class="m-back">‹</span>
+          <div class="m-title"><b>wanderhub-cc</b><small><span class="dot busy"></span>Pracuje · opus-5-5</small></div>
+          <div class="seg"><span class="on">Chat</span><span>Terminál</span></div>
+        </div>
+        <div class="m-list">
+          <div class="msg u"><div class="bubble">Oprav timeout v ptyKill a spusti testy</div></div>
+          <div class="msg">
+            <div class="md"><p>Pozriem sa na to. Najprv si prečítam <code>src/api.js</code>.</p></div>
+            <div class="tool"><div class="tool-h"><span class="tool-i">📄</span><span class="tool-n">Read</span><span class="tool-s">src/api.js</span><span class="ok-t">✓</span></div></div>
+            <div class="tool">
+              <div class="tool-h"><span class="tool-i">✎</span><span class="tool-n">Edit</span><span class="tool-s">src/api.js</span><span class="ok-t">✓</span></div>
+              <div class="tool-b"><div class="diff">
+                <div class="d"><span>-</span>invoke('pty_kill', { ptyId });</div>
+                <div class="a"><span>+</span>invoke('pty_kill', { ptyId, tree: true });</div>
+              </div></div>
+            </div>
+            <div class="tool"><div class="tool-h"><span class="tool-i">›_</span><span class="tool-n">Bash</span><span class="tool-s">npm test</span><span class="spin"></span></div></div>
+            <div class="typing"><i></i><i></i><i></i></div>
+          </div>
+        </div>
+        <div class="m-tpl"><span>Commit &amp; push</span><span>Spusti testy</span><span>Zhrň zmeny</span></div>
+        <div class="m-comp"><div class="input"><span class="ph">Správa…</span><span class="send stop">■</span></div></div>
+        <div class="home"></div>
+      </div></div>
+      <figcaption><b>Tmavá téma · Claude pracuje.</b> Červená bodka pulzuje, ■ prácu preruší (ako Esc).</figcaption>
+    </figure>
+
+    <figure class="phone-wrap" style="margin:0">
+      <div class="phone"><div class="screen light">
+        <div class="island"></div>
+        <div class="status"><span>9:42</span><span>●●● ▮</span></div>
+        <div class="m-head">
+          <span class="m-back">‹</span>
+          <div class="m-title"><b>wanderhub-cc</b><small><span class="dot ok"></span>Čaká na teba</small></div>
+          <div class="seg"><span class="on">Chat</span><span>Terminál</span></div>
+        </div>
+        <div class="m-list">
+          <div class="msg">
+            <div class="tool"><div class="tool-h"><span class="tool-i">›_</span><span class="tool-n">Bash</span><span class="tool-s">npm test</span><span class="ok-t">✓</span></div></div>
+            <div class="md">
+              <p>Hotovo. Zhrnutie:</p>
+              <h3>Čo som zmenil</h3>
+              <ul><li><code>ptyKill</code> posiela <code>tree: true</code></li><li>testy: <b>37 / 37</b> prešlo</li></ul>
+              <p>Mám to commitnúť a pushnúť?</p>
+            </div>
+            <div class="result">✓ Hotovo · 12,4 s · $0.0421</div>
+          </div>
+          <div class="msg u"><div class="bubble">Áno, commitni to</div></div>
+          <div class="msg"><div class="tool"><div class="tool-h"><span class="tool-i">›_</span><span class="tool-n">Bash</span><span class="tool-s">git commit -m "Kill PTY tree"</span><span class="ok-t">✓</span></div></div>
+          <div class="md"><p>Commitnuté ako <code>846a561</code> ✓</p></div></div>
+        </div>
+        <div class="m-tpl"><span>Commit &amp; push</span><span>Spusti testy</span><span>Zhrň zmeny</span></div>
+        <div class="m-comp"><div class="input"><span class="ph">Správa…</span><span class="send">↑</span></div></div>
+        <div class="home"></div>
+      </div></div>
+      <figcaption><b>Svetlá téma · hotovo.</b> Zelená bodka = čaká na odpoveď. Odpoveď je čitateľná bez zoomovania.</figcaption>
+    </figure>
+  </div>
+
+  <div class="notes">
+    <div class="note"><b>Čo sa na mobile zmení oproti terminálu</b>Odpadne prevzatie veľkosti („Veľkosť ovláda mobil“) a riadok kláves Esc/Tab/šípky — v chate nie sú potrebné.</div>
+    <div class="note"><b>Čo treba doprogramovať</b>Remote dnes posiela telefónu surové bajty z PTY. Pre chat musí server posielať JSON udalosti chatu a históriu, keď sa telefón pripojí.</div>
+    <div class="note"><b>Spoločné s desktopom</b>Rovnaký model udalostí (<code>chatModel.js</code>) aj rovnaké karty, takže mobil a desktop budú vyzerať a správať sa rovnako.</div>
+  </div>
+</div>
+</body>
+</html>
