@@ -150,3 +150,14 @@ test('odkaz z terminálu: prehliadač vedľa zdroja, aj bez skupiny', async () =
   assert.equal(s2.tabs.find((t) => t.id === 'n').groupId, s2.groups[0].id);
   assert.deepEqual(visiblePanes(s2.tabs, s2.groups, 'a'), ['a', 'n']);
 });
+
+test('chatový pohľad len pre bežnú Claude session', async () => {
+  const { canChat } = await import('./tabLogic.js');
+  assert.equal(canChat({ kind: 'claude' }), true);
+  assert.equal(canChat({}), true);
+  assert.equal(canChat({ kind: 'login' }), false);
+  assert.equal(canChat({ kind: 'shell' }), false);
+  assert.equal(canChat({ kind: 'browser' }), false);
+  assert.equal(canChat({ launcher: 'kompas' }), false);
+  assert.equal(canChat(null), false);
+});

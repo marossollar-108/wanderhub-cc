@@ -233,3 +233,8 @@ export function folderThemeFor(map, folder, themes) {
   const id = map?.[folder || ''];
   return id && themes.some((t) => t.id === id) ? id : null;
 }
+
+/** Dá sa tab zobraziť ako chat? Len bežná Claude session (nie prihlásenie, shell, spúšťač, prehliadač). */
+export function canChat(tab) {
+  return Boolean(tab) && !['login', 'shell', 'browser'].includes(tab.kind) && !tab.launcher;
+}

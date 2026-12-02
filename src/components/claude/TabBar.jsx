@@ -2,7 +2,7 @@ import { useRef, useState, useSyncExternalStore } from 'react';
 import ContextMenu from './ContextMenu.jsx';
 import InlineInput from './InlineInput.jsx';
 import { shortcutLabel } from '../../platform.js';
-import { inSplit, readableText, tabColor } from './tabLogic.js';
+import { canChat, inSplit, readableText, tabColor } from './tabLogic.js';
 import { activityVersion, subscribeActivity, tabActivity } from './activity.js';
 
 // bodka v tabe: zelená = Claude pracuje, červená = čaká na teba, sivá = nič nebeží ani nečaká
@@ -127,6 +127,14 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
         onClick: () => setEditingGroup(actions.newGroupFromTab(tab.id)),
       });
       if (tab.groupId) items.push({ label: 'Vybrať zo skupiny', onClick: () => actions.assignGroup(tab.id, null) });
+    }
+    if (canChat(tab)) {
+      items.push(
+        { type: 'sep' },
+        { type: 'title', label: 'Zobrazenie' },
+        { label: 'Terminál', checked: tab.view !== 'chat', onClick: () => actions.setTabView(tab.id, 'terminal') },
+        { label: 'Chat (prototyp)', checked: tab.view === 'chat', onClick: () => actions.setTabView(tab.id, 'chat') },
+      );
     }
     if (tab.launcher) items.push({ type: 'sep' }, { label: 'Upraviť argumenty…', onClick: () => actions.editLauncherArgs(tab.id) });
     items.push(

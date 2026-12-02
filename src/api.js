@@ -31,6 +31,23 @@ export const ptyWrite = (ptyId, data) => invoke('pty_write', { ptyId, data });
 export const ptyResize = (ptyId, cols, rows) => invoke('pty_resize', { ptyId, cols, rows });
 export const ptyKill = (ptyId) => invoke('pty_kill', { ptyId });
 
+// --- chat (stream-json, prototyp) ---
+/**
+ * Spustí Claude session v chatovom režime (`claude -p` so stream-json). `opts` ako pri ptySpawn
+ * (kind = 'claude'). `onEvent(obj)` dostáva každú JSON udalosť výstupu, navyše
+ * `{ type: 'stderr' | 'raw', text }`. Vracia { chatId, sessionId, resumed }.
+ */
+export function chatSpawn(opts, onEvent) {
+  const ch = new Channel();
+  ch.onmessage = (msg) => onEvent(msg);
+  return invoke('chat_spawn', { opts, onEvent: ch });
+}
+/** `message` = jeden JSON objekt na stdin (správa používateľa, control_request…). */
+export const chatWrite = (chatId, message) => invoke('chat_write', { chatId, message });
+export const chatKill = (chatId) => invoke('chat_kill', { chatId });
+/** Správy z prepisu session → [{ type: 'user' | 'assistant', message }] (prázdne, keď neexistuje). */
+export const chatHistory = (sessionId) => invoke('chat_history', { sessionId });
+
 // --- vstavaný prehliadač (Linux) ---
 /** Vytvorí webview; `x, y, w, h` sú CSS px relatívne k obsahovej ploche okna. */
 export const browserCreate = (label, url, x, y, w, h) => invoke('browser_create', { label, url, x, y, w, h });
@@ -87,6 +104,7 @@ export const updateRestart = () => invoke('update_restart');
 
 // --- eventy z Rustu (vracajú Promise<unlisten>) ---
 export const onPtyExit = (cb) => listen('pty-exit', (e) => cb(e.payload));
+export const onChatExit = (cb) => listen('chat-exit', (e) => cb(e.payload));
 export const onCloseRequested = (cb) => listen('close-requested', (e) => cb(e.payload));
 export const onBrowserState = (cb) => listen('browser-state', (e) => cb(e.payload));
 export const onBrowserNewWindow = (cb) => listen('browser-new-window', (e) => cb(e.payload));

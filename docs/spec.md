@@ -292,7 +292,8 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
   templates: [ { id, name, content, mode: "insert" | "send", color } ],
   // kind: chýba = claude, "login", "launcher", "shell" (čistý terminál, bez sessionId)
   // alebo "browser" (vstavaný prehliadač; namiesto sessionId má `browser`)
-  tabs: [ { id, kind?, label, color, folder, groupId, sessionId, themeId?, pinned?, browser? } ],
+  tabs: [ { id, kind?, label, color, folder, groupId, sessionId, themeId?, pinned?, browser?, view? } ],
+  // view: "chat" = tab sa zobrazuje ako chat (viď Chatový režim), chýba/null = terminál
   // browser: { sheets: [ { id, url, title } ], activeSheetId }   — url "" = nová karta
   folderThemes: { "<folder>": "<themeId>" },  // téma okna, ktorú mal priečinok naposledy
   activeTabId: "…",
@@ -341,6 +342,7 @@ v `tabLogic.js`.
 | `src/App.jsx`, `src/main.jsx`, `src/styles/global.css` (tokeny light/dark, `--accent`) | scaffold |
 | `src/profileLabel.js` — meno appky, titulok okna, modely DeepSeeku | scaffold |
 | `src/components/claude/*` + `src/styles/claude.css` | Claude panel |
+| `src/components/claude/ChatView.jsx`, `chatModel.js`, `Markdown.jsx` + `src/styles/chat.css` — chatový režim tabu | Claude panel |
 | `src/components/browser/BrowserPane.jsx` + `src/styles/browser.css` | Prehliadač (Linux) |
 | `src/components/settings/*` + `src/styles/settings.css` | Nastavenia |
 | `src/components/RemotePairDialog.jsx` — dialóg párovania telefónu (vlastník App) | Remote |
@@ -490,6 +492,46 @@ okna. Jeden sheet = jedno webview s labelom `bw-<tabId>-<sheetId>`.
 Eventy: `browser-state` `{ label, url, title, loading }`, `browser-new-window`
 `{ label, url }`, `browser-download` `{ label, url, path, state }`, `browser-external`
 `{ label, url }`.
+
+---
+
+## Chatový režim tabu (prototyp, 2. 12. 2026)
+
+Voliteľný pohľad na bežnú Claude session: namiesto mriežky znakov (xterm) bubliny,
+markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → „Zobrazenie“ →
+„Terminál“ / „Chat (prototyp)“, v chate aj tlačidlo „Terminál“ v hlavičke). Len taby, kde
+`canChat(tab)` (nie `login`, `shell`, `browser`, spúšťač). Predvolený ostáva terminál.
+
+- **Proces:** rovnaké spustenie ako PTY druh `claude` (`pty::plan_launch`: účet, kľúče, env,
+  login shell, `--dangerously-skip-permissions`, `--session-id`/`--resume`, `--settings`),
+  navyše `-p --input-format stream-json --output-format stream-json --verbose
+  --include-partial-messages`. Rúry namiesto PTY (`std::process::Command`), register
+  `AppState.chats`. stdout: riadok = JSON udalosť → Channel; ne-JSON riadok →
+  `{ type: "raw", text }`; stderr po riadkoch → `{ type: "stderr", text }`. Koniec → event
+  `chat-exit` `{ chatId, code }`. Pri ukončení appky sa zabijú aj chaty.
+- **Vstup:** frontend posiela celé JSON objekty: správa
+  `{ type: "user", message: { role: "user", content: [{ type: "text", text }] } }`,
+  prerušenie (Esc / ■) `{ type: "control_request", request_id, request: { subtype: "interrupt" } }`.
+- **História:** `-p --resume` starú konverzáciu nevypíše, preto `chat_history` načíta
+  `<configDir>/projects/*/<sessionId>.jsonl` (len `user`/`assistant`, bez `isSidechain`
+  a `isMeta`, posledných 400).
+- **Prepnutie:** bežiaci proces sa ukončí (terminál cez `pty_kill`, chat pri odmontovaní cez
+  `chat_kill`) a nový pokračuje v tej istej session aj pri vypnutom „obnoviť sessiony“.
+- **Panel:** drag & drop súborov a šablóny idú do poľa na písanie (`registerApi` →
+  `insertText`, `sendText`). Vložený obrázok (Cmd/Ctrl+V) sa uloží cez
+  `clipboard_save_image` a pošle ako cesta k súboru. Bodka tabu cez `setTabTitle`
+  (◐ počas práce, ✳ po `result`).
+- **Neobsahuje (zatiaľ):** interaktívne obrazovky Claude Code (`/login`, `/config`, výber
+  pri `/resume`, menu lomkových príkazov) — na ne je prepnutie na terminál; otázky na
+  povolenia (session beží so `--dangerously-skip-permissions` ako terminál); Remote
+  z mobilu (telefón vidí len PTY taby); téma okna tabu (chat používa tému appky).
+
+| príkaz | vstup | výstup |
+|---|---|---|
+| `chat_spawn` | `{ opts: SpawnOpts (kind "claude"), onEvent: Channel<JSON> }` | `{ chatId, sessionId, resumed }` |
+| `chat_write` | `{ chatId, message }` (JSON objekt, pošle sa ako jeden riadok) | — |
+| `chat_kill` | `{ chatId }` | — |
+| `chat_history` | `{ sessionId }` | `[{ type: "user" \| "assistant", message }]` |
 
 ---
 

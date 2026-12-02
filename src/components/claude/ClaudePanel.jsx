@@ -9,6 +9,7 @@ import { useAppState, updateState, getState } from '../../store.js';
 import { BUILTIN_THEMES, resolveTabTheme } from '../../terminal/themes.js';
 import TabBar, { FontZoom } from './TabBar.jsx';
 import TerminalView from './TerminalView.jsx';
+import ChatView from './ChatView.jsx';
 import TemplateBar from './TemplateBar.jsx';
 import NewTabDialog from './NewTabDialog.jsx';
 import BrowserPane from '../browser/BrowserPane.jsx';
@@ -20,6 +21,7 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
   bracketed,
+  canChat,
   escapePath,
   launcherTab,
   moveTabNear,
@@ -61,7 +63,9 @@ export default function ClaudePanel({ isVisible }) {
   const [host, setHost] = useState(null);
 
   const runtimeRef = useRef({});
-  const apisRef = useRef({}); // tabId -> { focus, ptyId }
+  const apisRef = useRef({}); // tabId -> { focus, ptyId, insertText?, sendText? }
+  // taby prepnuté terminál ↔ chat: pri ďalšom spustení pokračujú v konverzácii aj bez „obnoviť sessiony“
+  const switchedRef = useRef(new Set());
 
   const tabs = useMemo(() => [...storeTabs, ...loginTabs], [storeTabs, loginTabs]);
 
@@ -385,6 +389,19 @@ export default function ClaudePanel({ isVisible }) {
         showToast('Farby Claude sa zladia s oknom po ďalšom spustení session.', 3000);
       }
     },
+    // chat ↔ terminál: bežiaci proces sa ukončí a nový pokračuje v tej istej konverzácii (--resume)
+    setTabView: (id, view) => {
+      const tab = live.current.tabs.find((t) => t.id === id);
+      if (!tab || !canChat(tab)) return;
+      const next = view === 'chat' ? 'chat' : null;
+      if ((tab.view || null) === next) return;
+      const rt = runtimeRef.current[id];
+      // terminál sa pri odmontovaní sám nezabije (chat áno)
+      if (!tab.view && rt?.ptyId && (rt.status === 'running' || rt.status === 'starting')) ptyKill(rt.ptyId).catch(() => {});
+      switchedRef.current.add(id);
+      onRuntime(id, { status: 'idle', ptyId: null });
+      patchTab(id, { view: next });
+    },
     editLauncherArgs: (id) => {
       const tab = live.current.tabs.find((t) => t.id === id);
       if (tab) setDialog({ type: 'args', tabId: id, label: tab.label, value: tab.launcherArgs || '' });
@@ -477,7 +494,10 @@ export default function ClaudePanel({ isVisible }) {
           const rt = runtimeRef.current[id];
           if (!id || rt?.status !== 'running' || !p.paths?.length) return;
           const text = p.paths.map(escapePath).join(' ');
-          ptyWrite(rt.ptyId, bracketed(text)).catch(() => {});
+          const api = apisRef.current[id];
+          // chatový tab nemá PTY, cesty idú do poľa na písanie
+          if (api?.insertText) api.insertText(text);
+          else ptyWrite(rt.ptyId, bracketed(text)).catch(() => {});
           apisRef.current[id]?.focus();
         } else {
           setDropActive(false);
@@ -502,6 +522,14 @@ export default function ClaudePanel({ isVisible }) {
   const activeRunning = activeRuntime?.status === 'running';
   const runTemplate = (tpl) => {
     if (!activeRunning) return;
+    const api = apisRef.current[activeId];
+    if (api?.insertText) {
+      // chatový tab: „odoslať“ pošle rovno, inak len vloží do poľa
+      if (tpl.mode === 'send') api.sendText(tpl.content);
+      else api.insertText(tpl.content);
+      api.focus();
+      return;
+    }
     const ptyId = activeRuntime.ptyId;
     ptyWrite(ptyId, bracketed(tpl.content)).catch(() => {});
     if (tpl.mode === 'send') {
@@ -561,6 +589,25 @@ export default function ClaudePanel({ isVisible }) {
               </div>
             );
           }
+          if (t.view === 'chat' && canChat(t)) {
+            return (
+              <ChatView
+                key={`${t.id}-chat`}
+                tab={t}
+                shown={panes.includes(t.id)}
+                focused={t.id === activeId}
+                pane={panes.length > 1 ? { index: panes.indexOf(t.id), count: panes.length } : null}
+                onActivate={select}
+                restoreSessions={settings.restoreSessions}
+                forceResume={switchedRef.current.has(t.id)}
+                onRuntime={onRuntime}
+                onSessionId={onSessionId}
+                registerApi={registerApi}
+                onOpenUrl={(uri, ev) => openTerminalLink(uri, ev, t.id)}
+                onSwitchView={barActions.setTabView}
+              />
+            );
+          }
           return (
             <TerminalView
               key={t.id}
@@ -571,7 +618,7 @@ export default function ClaudePanel({ isVisible }) {
               onActivate={select}
               theme={resolveTabTheme({ terminalThemes: customThemes, settings }, t)}
               fontZoom={settings.fontZoom}
-              restoreSessions={settings.restoreSessions}
+              restoreSessions={settings.restoreSessions || switchedRef.current.has(t.id)}
               onRuntime={onRuntime}
               onSessionId={onSessionId}
               registerApi={registerApi}

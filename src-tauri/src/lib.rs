@@ -4,6 +4,7 @@ pub mod browser;
 #[cfg(target_os = "linux")]
 pub mod browser_linux;
 pub mod cctheme;
+pub mod chat;
 pub mod cmdkeys;
 pub mod clipboard;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -62,6 +63,7 @@ fn app_open(path: String) -> Result<(), String> {
 #[tauri::command]
 fn app_quit(app: tauri::AppHandle) {
     pty::kill_all(&app.state::<AppState>());
+    chat::kill_all(&app.state::<AppState>());
     app.exit(0);
 }
 
@@ -169,6 +171,7 @@ pub fn run() {
                 bundled,
                 data_dir,
                 ptys: Mutex::new(HashMap::new()),
+                chats: Mutex::new(HashMap::new()),
                 unlocked_until: Mutex::new(None),
                 secure_lock: Mutex::new(()),
                 remote: Arc::new(remote::RemoteState::default()),
@@ -227,6 +230,10 @@ pub fn run() {
             pty::pty_write,
             pty::pty_resize,
             pty::pty_kill,
+            chat::chat_spawn,
+            chat::chat_write,
+            chat::chat_kill,
+            chat::chat_history,
             clipboard::clipboard_has_image,
             clipboard::clipboard_save_image,
             clipboard::clipboard_read_text,

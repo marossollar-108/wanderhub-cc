@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::profile::Profile;
+use crate::chat::ChatHandle;
 use crate::pty::PtyHandle;
 use crate::remote::RemoteState;
 
@@ -16,6 +17,8 @@ pub struct AppState {
     pub bundled: bool,
     pub data_dir: PathBuf,
     pub ptys: Mutex<HashMap<String, PtyHandle>>,
+    /// Chatové sessiony (stream-json procesy), viď `chat.rs`.
+    pub chats: Mutex<HashMap<String, ChatHandle>>,
     /// Do kedy platí odomknutie PINu (len v pamäti).
     pub unlocked_until: Mutex<Option<Instant>>,
     /// Serializuje čítanie a zápis `.secure.json`.

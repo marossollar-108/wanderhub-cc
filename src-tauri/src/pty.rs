@@ -291,8 +291,19 @@ impl TitleScanner {
     }
 }
 
-fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponseBody>) -> Result<SpawnResult, String> {
-    let app = handle.state::<AppState>();
+/// Pripravené spustenie: program, celý argv, prostredie a priečinok (zdieľa PTY aj chat).
+pub struct LaunchPlan {
+    pub program: String,
+    pub argv: Vec<String>,
+    pub env: std::collections::BTreeMap<String, String>,
+    pub cwd: std::path::PathBuf,
+    pub session_id: String,
+    pub resumed: bool,
+}
+
+/// Pripraví spustenie session podľa `opts`. `extra_claude_args` sa pridajú na koniec argumentov
+/// `claude` (len druh `claude`; chat tak pridá `-p --input-format stream-json …`).
+pub fn plan_launch(app: &AppState, opts: &SpawnOpts, extra_claude_args: &[String]) -> Result<LaunchPlan, String> {
     if !matches!(opts.kind.as_str(), "claude" | "login" | "launcher" | "shell") {
         return Err("Neznámy druh session.".into());
     }
@@ -359,6 +370,7 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
         }
         args.push("--settings".to_string());
         args.push(settings.to_string());
+        args.extend(extra_claude_args.iter().cloned());
         (id, resumed, args)
     };
 
@@ -380,18 +392,25 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponse
         shell::add_grok_env(&mut env, key, &model, context, autocompact);
     }
     let program = if is_shell { shell::user_shell() } else { shell::login_shell() };
+    let argv = if launcher_script.is_some() || is_shell {
+        // launcher: už úplný argv (-l -c SCRIPT_LAUNCHER launcher <cesta> …)
+        // shell: len -l, žiadny -c ani skript
+        claude_args
+    } else {
+        shell::zsh_argv(&claude_args)
+    };
+    Ok(LaunchPlan { program, argv, env, cwd, session_id, resumed })
+}
+
+fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_data: Channel<InvokeResponseBody>) -> Result<SpawnResult, String> {
+    let app = handle.state::<AppState>();
+    let LaunchPlan { program, argv, env, cwd, session_id, resumed } = plan_launch(&app, &opts, &[])?;
     let mut cmd = CommandBuilder::new(&program);
     cmd.env_clear();
     for (k, v) in &env {
         cmd.env(k, v);
     }
-    if launcher_script.is_some() || is_shell {
-        // launcher: už úplný argv (-l -c SCRIPT_LAUNCHER launcher <cesta> …)
-        // shell: len -l, žiadny -c ani skript
-        cmd.args(&claude_args);
-    } else {
-        cmd.args(shell::zsh_argv(&claude_args));
-    }
+    cmd.args(&argv);
     cmd.cwd(&cwd);
 
     let size = PtySize { rows: opts.rows.max(1), cols: opts.cols.max(1), pixel_width: 0, pixel_height: 0 };
