@@ -227,6 +227,10 @@ export default function TerminalScreen({ data, tab, onBack }) {
     const file = e.target.files?.[0];
     e.target.value = ''; // ten istý súbor sa dá vybrať znova
     if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setPhotoError('Súbor je príliš veľký (max 20 MB).');
+      return;
+    }
     setPhotoError(null);
     setUploading(true);
     try {
@@ -236,7 +240,7 @@ export default function TerminalScreen({ data, tab, onBack }) {
         r.onerror = () => reject(new Error('Súbor sa nepodarilo prečítať.'));
         r.readAsDataURL(file);
       });
-      const res = await api.uploadPhoto(file.type || 'image/jpeg', dataUrl, file.name);
+      const res = await api.uploadFile(file.type || 'image/jpeg', dataUrl, file.name);
       if (res?.path) setText((draft) => (draft.trim() ? `${draft} ${res.path}` : res.path));
     } catch (err) {
       setPhotoError(err && err.message ? String(err.message) : 'Fotku sa nepodarilo nahrať.');

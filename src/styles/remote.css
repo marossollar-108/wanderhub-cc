@@ -875,3 +875,43 @@ button {
   border: 1px solid var(--border);
   padding: 4px 8px;
 }
+
+/* príloha v mobile: +, menu foťák/súbor a chyby uploadu */
+.rm-chat-plus {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.rm-chat-plus:disabled {
+  opacity: 0.5;
+}
+
+.rm-chat-attach {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px 0;
+}
+
+.rm-chat-attach-btn {
+  flex: 1;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.rm-chat-attach-err {
+  padding: 6px 12px 0;
+  color: var(--danger);
+  font-size: 12px;
+}

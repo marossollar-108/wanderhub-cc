@@ -353,7 +353,7 @@ async fn folders(State(app): State<AppHandle>, headers: HeaderMap, Query(q): Que
     Json(json!({ "folders": names })).into_response()
 }
 
-/// Fotka z telefónu uloží sa do `<data>/paste/` (rovnaké miesto ako obrázky zo schránky
+/// Príloha z telefónu uloží sa do `<data>/paste/` (rovnaké miesto ako obrázky zo schránky
 /// na desktope); do session ide cesta k súboru, Claude si ju prečíta nástrojom Read.
 const UPLOAD_MAX_BYTES: usize = 20 * 1024 * 1024;
 
@@ -368,16 +368,29 @@ struct UploadBody {
     name: Option<String>,
 }
 
-/// Prípona podľa MIME typu; prijímame len obrázky.
-fn upload_ext(mime: &str) -> Option<&'static str> {
-    match mime.to_ascii_lowercase().as_str() {
-        "image/png" => Some("png"),
-        "image/jpeg" | "image/jpg" => Some("jpg"),
-        "image/webp" => Some("webp"),
-        "image/gif" => Some("gif"),
-        "image/heic" | "image/heif" => Some("heic"),
-        _ => None,
+/// Prípona pre uložený súbor: bezpečné písmená z pôvodného názvu (max 8), inak podľa
+/// MIME, inak `bin`. Súbor sa ukladá vždy pod vlastným náhodným názvom — pôvodný sa nikdy
+/// do cesty nedostane, z neho berieme len príponu.
+fn upload_ext(mime: &str, name: Option<&str>) -> String {
+    if let Some(name) = name {
+        if let Some((_, ext)) = name.rsplit_once('.') {
+            if !ext.is_empty() && ext.len() <= 8 && ext.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return ext.to_ascii_lowercase();
+            }
+        }
     }
+    match mime.to_ascii_lowercase().as_str() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "image/heic" | "image/heif" => "heic",
+        "application/pdf" => "pdf",
+        "text/plain" => "txt",
+        "application/zip" => "zip",
+        _ => "bin",
+    }
+    .to_string()
 }
 
 /// base64 (s `data:…;base64,` prefixom alebo bez) → bajty.
@@ -391,14 +404,12 @@ async fn upload(State(app): State<AppHandle>, headers: HeaderMap, Json(body): Js
     if let Err(res) = pair::device_from_headers(&app, &headers).await {
         return res;
     }
-    let Some(ext) = upload_ext(&body.mime) else {
-        return api_error(StatusCode::BAD_REQUEST, "Prijímajú sa len obrázky (PNG, JPG, WEBP, GIF, HEIC).");
-    };
+    let ext = upload_ext(&body.mime, body.name.as_deref());
     let Some(bytes) = decode_upload(&body.data) else {
-        return api_error(StatusCode::BAD_REQUEST, "Obrázok sa nepodarilo prečítať.");
+        return api_error(StatusCode::BAD_REQUEST, "Súbor sa nepodarilo prečítať.");
     };
     if bytes.is_empty() || bytes.len() > UPLOAD_MAX_BYTES {
-        return api_error(StatusCode::PAYLOAD_TOO_LARGE, "Obrázok je príliš veľký (max 20 MB).");
+        return api_error(StatusCode::PAYLOAD_TOO_LARGE, "Súbor je príliš veľký (max 20 MB).");
     }
     let state = app.state::<AppState>();
     let dir = state.data_dir.join("paste");
@@ -413,9 +424,9 @@ async fn upload(State(app): State<AppHandle>, headers: HeaderMap, Json(body): Js
     );
     let path = dir.join(name);
     if let Err(e) = std::fs::write(&path, &bytes) {
-        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Obrázok sa nepodarilo uložiť: {e}"));
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Súbor sa nepodarilo uložiť: {e}"));
     }
-    remote::log(&state, &format!("fotka z telefónu uložená ako {}", path.display()));
+    remote::log(&state, &format!("príloha z telefónu uložená ako {}", path.display()));
     Json(json!({ "path": path.to_string_lossy() })).into_response()
 }
 
@@ -902,12 +913,15 @@ mod tests {
     }
 
     #[test]
-    fn upload_prijme_len_obrazky() {
-        assert_eq!(upload_ext("image/png"), Some("png"));
-        assert_eq!(upload_ext("IMAGE/JPEG"), Some("jpg"));
-        assert_eq!(upload_ext("image/heic"), Some("heic"));
-        assert_eq!(upload_ext("application/pdf"), None);
-        assert_eq!(upload_ext("image/svg+xml"), None);
+    fn upload_prijme_subory_a_dohodne_priponu() {
+        // prípona z pôvodného názvu má prednosť, ale len bezpečné znaky
+        assert_eq!(upload_ext("application/octet-stream", Some("dokument.PDF")), "pdf");
+        assert_eq!(upload_ext("image/png", Some("foto.weird-ext")), "png");
+        assert_eq!(upload_ext("image/png", Some("bez_pripony")), "png");
+        assert_eq!(upload_ext("image/jpeg", None), "jpg");
+        assert_eq!(upload_ext("application/vnd.openxmlformats", Some("tabuľka.xlsx")), "xlsx");
+        // neznámy typ bez názvu = bin, nič sa neodmieta
+        assert_eq!(upload_ext("application/x-unknown", None), "bin");
     }
 
     #[test]

@@ -726,3 +726,35 @@
   color: var(--danger);
   font-weight: 600;
 }
+
+/* pátička: bežiaci nástroj (code review) — spinner, potom „hotové“ */
+.chat-status-work {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.chat-status-work.done {
+  color: var(--chat-ok);
+}
+
+.chat-status-work-ok {
+  font-weight: 700;
+}
+
+.chat-status-spin {
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: chat-spin 0.8s linear infinite;
+  flex: none;
+}
+
+@keyframes chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

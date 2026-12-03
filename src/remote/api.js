@@ -35,7 +35,7 @@ export const getChatHistory = (tabId) =>
   fetch(`/api/tabs/${encodeURIComponent(tabId)}/chat/history`, opts('GET')).then(json);
 export const chatWsPath = (chatId) => `/api/chats/${encodeURIComponent(chatId)}`;
 // fotka z telefónu → appka ju uloží do <profil>/paste/ a vráti cestu pre session
-export const uploadPhoto = (mime, data, name) => fetch('/api/upload', opts('POST', { mime, data, name })).then(json);
+export const uploadFile = (mime, data, name) => fetch('/api/upload', opts('POST', { mime, data, name })).then(json);
 
 export const pairCreate = () => fetch('/api/pair', opts('POST', {})).then(json);
 export const pairPoll = (requestId) => fetch(`/api/pair/${encodeURIComponent(requestId)}`, opts('GET')).then(json);

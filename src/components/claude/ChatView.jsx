@@ -219,6 +219,28 @@ export default function ChatView({
     };
   }, [shown, phase, chatIdNow, chat.meta.model, chat.meta.title, chat.busy, tab.label, lightTheme]);
 
+  // Pátička: bežiaci nástroj (typicky code review) — spinner a po skončení „hotové“
+  const live = runningTool(chat);
+  const liveKey = live ? `${live.id || live.name}:${String(live.input?.command || '').slice(0, 60)}` : null;
+  const [doneLabel, setDoneLabel] = useState(null);
+  const liveRef = useRef(null);
+  useEffect(() => {
+    const prev = liveRef.current;
+    liveRef.current = live;
+    if (live) {
+      setDoneLabel(null);
+      return undefined;
+    }
+    if (prev) {
+      setDoneLabel(workLabel(prev));
+      const t = setTimeout(() => setDoneLabel(null), 5000);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey]);
+  const work = live ? { label: workLabel(live), done: false } : doneLabel ? { label: doneLabel, done: true } : null;
+
   // Rolovanie: nové správy ťahajú dole, len keď je používateľ dole
   const onScroll = () => {
     const el = listRef.current;
@@ -414,7 +436,7 @@ export default function ChatView({
         </div>
       </div>
 
-      <ChatStatus text={statusText} permissionMode={chat.meta.permissionMode} tint={sessionTint} />
+      <ChatStatus text={statusText} permissionMode={chat.meta.permissionMode} tint={sessionTint} work={work} />
 
       {(failed || ended) && (
         <div className="claude-overlay">
@@ -437,10 +459,33 @@ export default function ChatView({
   );
 }
 
+// --- pátička: bežiaci nástroj ---
+
+/** Posledný nástroj bez výsledku (beží práve teraz), inak null. */
+function runningTool(chat) {
+  for (let i = chat.items.length - 1; i >= 0; i--) {
+    const it = chat.items[i];
+    if (it.kind !== 'assistant') continue;
+    const blocks = visibleBlocks(it);
+    for (let j = blocks.length - 1; j >= 0; j--) {
+      const b = blocks[j];
+      if (b.type === 'tool' && !b.result) return b;
+    }
+  }
+  return null;
+}
+
+/** Text do pátičky: code review má vlastné meno, inak názov nástroja. */
+function workLabel(block) {
+  const cmd = String(block?.input?.command || '');
+  if (/code-review/.test(cmd)) return 'Code review';
+  return block?.name || 'Nástroj';
+}
+
 // --- položky ---
 
 /** Pátička pod vstupným poľom: výstup statusline (ANSI) + stav povolení ako v termináli. */
-function ChatStatus({ text, permissionMode, tint }) {
+function ChatStatus({ text, permissionMode, tint, work }) {
   const lines = String(text || '')
     .split('\n')
     .filter((line) => line.length > 0);
@@ -470,6 +515,14 @@ function ChatStatus({ text, permissionMode, tint }) {
           })}
         </div>
       ))}
+      {work && (
+        <div className={`chat-status-work${work.done ? ' done' : ''}`} role="status">
+          {work.done ? <span className="chat-status-work-ok">✓</span> : <span className="chat-status-spin" aria-hidden="true" />}
+          <span>
+            {work.label} {work.done ? 'hotové' : 'beží…'}
+          </span>
+        </div>
+      )}
       {bypass && (
         <div className="chat-status-perm" title="Session beží s --dangerously-skip-permissions, rovnako ako v termináli.">
           ▶▶ bypass permissions on

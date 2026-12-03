@@ -670,7 +670,7 @@ odvolanie, otvorenie/založenie tabu – nikdy obsah terminálu), rotácia pri 1
 | `POST /api/tabs` `{ kind: "claude" \| "shell", folder, label? }` | desktop založí tab → `{ tabId, running, kind, folder, label }` |
 | `POST /api/tabs/:tabId/start` | spustí zastavenú session (desktop urobí „Spustiť znova“ / `--resume`) |
 | `GET /api/templates` | `{ templates }` |
-| `POST /api/upload` `{ mime, data (base64), name? }` | fotka z telefónu → `{ path }` (uloží do `<profil>/paste/`, max 20 MB, len obrázky) |
+| `POST /api/upload` `{ mime, data (base64), name? }` | príloha z telefónu (fotka alebo súbor) → `{ path }` (uloží do `<profil>/paste/`, max 20 MB; prípona z pôvodného názvu — max 8 bezpečných znakov — inak podľa MIME, inak `bin`) |
 | `WS /api/events` | `tabs-changed`, `tab-activity { tabId, activity, title }`, `tab-exit { tabId, code }`, `device-revoked` (socket sa zavrie) |
 | `WS /api/tabs/:tabId/term` | terminál, viď nižšie |
 | `GET /api/tabs/:tabId/chat/history` | `{ events }` — história chatu z prepisu (posledných 400 správ) |
@@ -762,6 +762,8 @@ s addon-fit a addon-unicode11 (bez webgl, na mobile canvas/DOM).
   „Spustiť“. Tlačidlo + Nová (Claude / Terminál, hľadanie priečinka).
 - Obrazovka Chat (chatové taby): bubliny, karty nástrojov, vstup a prerušenie; história
   z prepisu a živé udalosti cez `WS /api/chats/:chatId`. Pripojí sa len k bežiacemu chatu.
+  Tlačidlo **＋** pri poli správy: „📷 Odfotiť“ (kamera) / „📎 Vybrať súbor“ (ľubovoľný
+  súbor z telefónu) — appka ho nahrá do `<profil>/paste/` a cestu vloží do správy.
 - Obrazovka Terminál: horná lišta (← späť, label, „Prispôsobiť mobilu“), xterm, nad
   klávesnicou pás kláves Esc Tab ↑ ↓ ← → Ctrl-C ⏎ (Shift+Enter = nový riadok) / Šablóny /
   📷 (fotka z telefónu — appka ju uloží do `<profil>/paste/` a do poľa vloží cestu).

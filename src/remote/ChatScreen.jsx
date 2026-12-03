@@ -21,6 +21,11 @@ export default function ChatScreen({ tab, onBack }) {
   const [status, setStatus] = useState(tab.chatId ? 'connecting' : 'stopped'); // connecting | live | closed | stopped
   const [error, setError] = useState(null);
   const [text, setText] = useState('');
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [attachErr, setAttachErr] = useState(null);
+  const camRef = useRef(null); // foťák
+  const fileRef = useRef(null); // výber súboru
   const wsRef = useRef(null);
   const listRef = useRef(null);
   const stickRef = useRef(true);
@@ -133,6 +138,34 @@ export default function ChatScreen({ tab, onBack }) {
     stickRef.current = true;
     setText('');
   };
+  // príloha z mobilu: appka ju uloží do <profil>/paste/ a cestu vloží do správy
+  const onPick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setAttachErr('Súbor je príliš veľký (max 20 MB).');
+      return;
+    }
+    setAttachErr(null);
+    setUploading(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ''));
+        r.onerror = () => reject(new Error('Súbor sa nepodarilo prečítať.'));
+        r.readAsDataURL(file);
+      });
+      const res = await api.uploadFile(file.type || 'application/octet-stream', dataUrl, file.name);
+      if (res?.path) setText((draft) => (draft.trim() ? `${draft} ${res.path}` : res.path));
+    } catch (err) {
+      setAttachErr(err && err.message ? String(err.message) : 'Súbor sa nepodarilo nahrať.');
+    } finally {
+      setUploading(false);
+      setAttachOpen(false);
+    }
+  };
+
   const interrupt = () => {
     try {
       wsRef.current?.send(JSON.stringify({ type: 'interrupt' }));
@@ -178,7 +211,30 @@ export default function ChatScreen({ tab, onBack }) {
         )}
       </div>
 
+      {attachOpen && (
+        <div className="rm-chat-attach">
+          <button type="button" className="rm-chat-attach-btn" onClick={() => camRef.current?.click()}>
+            📷 Odfotiť
+          </button>
+          <button type="button" className="rm-chat-attach-btn" onClick={() => fileRef.current?.click()}>
+            📎 Vybrať súbor
+          </button>
+        </div>
+      )}
+      {attachErr && <div className="rm-chat-attach-err">{attachErr}</div>}
+
       <div className="rm-chat-input">
+        <input ref={camRef} className="rm-file" type="file" accept="image/*" capture="environment" onChange={onPick} />
+        <input ref={fileRef} className="rm-file" type="file" onChange={onPick} />
+        <button
+          type="button"
+          className="rm-chat-plus"
+          onClick={() => setAttachOpen((v) => !v)}
+          disabled={!canSend || uploading}
+          title="Pridať fotku alebo súbor"
+        >
+          {uploading ? '…' : '+'}
+        </button>
         <textarea
           rows={1}
           className="rm-chat-textarea"
