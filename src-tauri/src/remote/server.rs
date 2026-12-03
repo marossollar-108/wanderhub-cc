@@ -47,6 +47,11 @@ fn router(app: AppHandle) -> Router {
         .route("/api/tabs/{id}/start", post(tab_start))
         .route("/api/templates", get(templates))
         .route("/api/folders", get(folders))
+        // chat: história z prepisu + živé udalosti cez WebSocket
+        .route("/api/tabs/{id}/chat/history", get(chat_history))
+        .route("/api/chats/{id}", get(chat_stream))
+        // fotka z telefónu: base64 telo môže byť väčšie než predvolené 2 MB
+        .route("/api/upload", post(upload).layer(axum::extract::DefaultBodyLimit::max(28 * 1024 * 1024)))
         .route("/api/events", get(events))
         .route("/api/tabs/{id}/term", get(term))
         .layer(axum::middleware::from_fn_with_state(app.clone(), auth::guard))
@@ -229,7 +234,14 @@ fn tab_color(tab: &Value, groups: &[Value]) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Zoznam tabov pre telefón (browser a login sa neposielajú).
+/// Má sa tab zobraziť na telefóne? Browser a login nie; chatový tab áno — telefón ho
+/// otvorí ako chat (PTY nemá, ide cez `/api/chats/{id}`).
+fn is_remote_tab(tab: &Value) -> bool {
+    let kind = tab.get("kind").and_then(Value::as_str).unwrap_or("claude");
+    kind != "browser" && kind != "login"
+}
+
+/// Zoznam tabov pre telefón (browser a login sa neposielajú; chat má `view: "chat"` + `chatId`).
 fn tabs_payload(app: &AppState) -> Value {
     let state = load_state_file(&app.state_path());
     let groups = state.get("groups").and_then(|v| v.as_array()).cloned().unwrap_or_default();
@@ -244,16 +256,20 @@ fn tabs_payload(app: &AppState) -> Value {
     let list: Vec<Value> = tabs
         .iter()
         .filter_map(|t| {
-            let kind = t.get("kind").and_then(|v| v.as_str()).unwrap_or("claude");
-            if kind == "browser" || kind == "login" {
+            if !is_remote_tab(t) {
                 return None;
             }
+            let kind = t.get("kind").and_then(|v| v.as_str()).unwrap_or("claude");
             let id = t.get("id").and_then(|v| v.as_str())?;
             let folder = t.get("folder").and_then(|v| v.as_str()).unwrap_or("");
+            let view = t.get("view").and_then(|v| v.as_str()).unwrap_or("terminal");
+            let chat = if view == "chat" { crate::chat::chat_info_for_tab(app, id) } else { None };
             let shared = crate::pty::shared_for_tab(app, id);
-            let (running, activity, title, last) = match &shared {
-                Some(s) => (true, s.activity(), s.title(), Some(s.last_output_ms())),
-                None => (false, "stopped", String::new(), None),
+            let (running, activity, title, last) = match (&shared, &chat) {
+                (Some(s), _) => (true, s.activity(), s.title(), Some(s.last_output_ms())),
+                // chat nemá PTY — beží vtedy, keď má appka jeho proces
+                (None, Some(_)) => (true, "idle", String::new(), None),
+                (None, None) => (false, "stopped", String::new(), None),
             };
             let theme = t
                 .get("themeId")
@@ -269,6 +285,8 @@ fn tabs_payload(app: &AppState) -> Value {
             Some(json!({
                 "id": id,
                 "kind": kind,
+                "view": view,
+                "chatId": chat.map(|c| c.chat_id),
                 "label": t.get("label").and_then(|v| v.as_str()).unwrap_or("Claude"),
                 "color": tab_color(t, &groups),
                 "folder": folder,
@@ -333,6 +351,72 @@ async fn folders(State(app): State<AppHandle>, headers: HeaderMap, Query(q): Que
         .unwrap_or_default();
     names.sort_by_key(|n| n.to_lowercase());
     Json(json!({ "folders": names })).into_response()
+}
+
+/// Fotka z telefónu uloží sa do `<data>/paste/` (rovnaké miesto ako obrázky zo schránky
+/// na desktope); do session ide cesta k súboru, Claude si ju prečíta nástrojom Read.
+const UPLOAD_MAX_BYTES: usize = 20 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UploadBody {
+    mime: String,
+    /// obsah ako base64 (prehliadač posiela aj `data:image/…;base64,` prefix)
+    data: String,
+    /// pôvodný názov — do cesty sa nepoužíva
+    #[allow(dead_code)]
+    name: Option<String>,
+}
+
+/// Prípona podľa MIME typu; prijímame len obrázky.
+fn upload_ext(mime: &str) -> Option<&'static str> {
+    match mime.to_ascii_lowercase().as_str() {
+        "image/png" => Some("png"),
+        "image/jpeg" | "image/jpg" => Some("jpg"),
+        "image/webp" => Some("webp"),
+        "image/gif" => Some("gif"),
+        "image/heic" | "image/heif" => Some("heic"),
+        _ => None,
+    }
+}
+
+/// base64 (s `data:…;base64,` prefixom alebo bez) → bajty.
+fn decode_upload(data: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    let raw = data.split_once(',').map(|(_, rest)| rest).unwrap_or(data);
+    base64::engine::general_purpose::STANDARD.decode(raw.trim()).ok()
+}
+
+async fn upload(State(app): State<AppHandle>, headers: HeaderMap, Json(body): Json<UploadBody>) -> Response {
+    if let Err(res) = pair::device_from_headers(&app, &headers).await {
+        return res;
+    }
+    let Some(ext) = upload_ext(&body.mime) else {
+        return api_error(StatusCode::BAD_REQUEST, "Prijímajú sa len obrázky (PNG, JPG, WEBP, GIF, HEIC).");
+    };
+    let Some(bytes) = decode_upload(&body.data) else {
+        return api_error(StatusCode::BAD_REQUEST, "Obrázok sa nepodarilo prečítať.");
+    };
+    if bytes.is_empty() || bytes.len() > UPLOAD_MAX_BYTES {
+        return api_error(StatusCode::PAYLOAD_TOO_LARGE, "Obrázok je príliš veľký (max 20 MB).");
+    }
+    let state = app.state::<AppState>();
+    let dir = state.data_dir.join("paste");
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Nepodarilo sa vytvoriť priečinok: {e}"));
+    }
+    let name = format!(
+        "paste-{}-{}.{}",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0),
+        &uuid::Uuid::new_v4().simple().to_string()[..6],
+        ext
+    );
+    let path = dir.join(name);
+    if let Err(e) = std::fs::write(&path, &bytes) {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("Obrázok sa nepodarilo uložiť: {e}"));
+    }
+    remote::log(&state, &format!("fotka z telefónu uložená ako {}", path.display()));
+    Json(json!({ "path": path.to_string_lossy() })).into_response()
 }
 
 #[derive(Deserialize)]
@@ -529,6 +613,134 @@ async fn term(
     ws.on_upgrade(move |socket| term_loop(app, tab_id, device.id, shared, socket))
 }
 
+/// História chatu v tabu (posledných 400 správ z prepisu) — telefón ju načíta pri otvorení.
+async fn chat_history(State(app): State<AppHandle>, AxumPath(tab_id): AxumPath<String>, headers: HeaderMap) -> Response {
+    if let Err(res) = pair::device_from_headers(&app, &headers).await {
+        return res;
+    }
+    let app2 = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let state = app2.state::<AppState>();
+        let sid = crate::chat::chat_info_for_tab(&state, &tab_id).map(|c| c.session_id).or_else(|| {
+            let st = load_state_file(&state.state_path());
+            st.get("tabs").and_then(|v| v.as_array()).and_then(|tabs| {
+                tabs.iter()
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(tab_id.as_str()))
+                    .and_then(|t| t.get("sessionId"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+        });
+        match sid {
+            Some(sid) => crate::chat::session_history(&state, &sid),
+            None => Ok(vec![]),
+        }
+    })
+    .await;
+    match res {
+        Ok(Ok(events)) => Json(json!({ "events": events })).into_response(),
+        Ok(Err(e)) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &e),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+/// Živý chat: server posiela rovnaké stream-json udalosti ako desktop, telefón posiela
+/// `{ type: "user", text }` alebo `{ type: "interrupt" }`.
+async fn chat_stream(
+    State(app): State<AppHandle>,
+    AxumPath(chat_id): AxumPath<String>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let device = match pair::device_from_headers(&app, &headers).await {
+        Ok(d) => d,
+        Err(res) => return res,
+    };
+    let info = {
+        let state = app.state::<AppState>();
+        if !auth::origin_ok(&state, &headers) {
+            return auth::forbidden();
+        }
+        crate::chat::chat_info(&state, &chat_id)
+    };
+    let Some(info) = info else {
+        return api_error(StatusCode::NOT_FOUND, "Chat nebeží.");
+    };
+    ws.on_upgrade(move |socket| chat_loop(app, device.id, info, socket))
+}
+
+/// Správa z telefónu do chatu; vráti chybu, keď sa nedá zapísať.
+fn chat_input(app: &AppHandle, chat_id: &str, text: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let state = app.state::<AppState>();
+    match v.get("type")?.as_str()? {
+        "user" => {
+            let user = v.get("text").and_then(|t| t.as_str()).unwrap_or("");
+            if user.trim().is_empty() {
+                return Some("Prázdna správa.".into());
+            }
+            let msg = json!({
+                "type": "user",
+                "message": { "role": "user", "content": [{ "type": "text", "text": user }] }
+            });
+            crate::chat::write_line(&state, chat_id, &msg).err()
+        }
+        "interrupt" => {
+            let msg = json!({
+                "type": "control_request",
+                "request_id": format!("int-{}", uuid::Uuid::new_v4()),
+                "request": { "subtype": "interrupt" }
+            });
+            crate::chat::write_line(&state, chat_id, &msg).err()
+        }
+        _ => None,
+    }
+}
+
+async fn chat_loop(app: AppHandle, device_id: String, info: crate::chat::ChatInfo, socket: WebSocket) {
+    let (mut tx, mut rx) = socket.split();
+    let mut events = info.events.subscribe();
+    let mut rev = app.state::<AppState>().remote.revoke.subscribe();
+    {
+        let state = app.state::<AppState>();
+        remote::log(&state, &format!("telefón sa pripojil k chatu {}", info.chat_id));
+    }
+    loop {
+        tokio::select! {
+            msg = rx.next() => match msg {
+                Some(Ok(Message::Text(text))) => {
+                    if let Some(err) = chat_input(&app, &info.chat_id, text.as_str()) {
+                        let _ = tx.send(Message::Text(json!({ "type": "error", "text": err }).to_string().into())).await;
+                    }
+                }
+                Some(Ok(Message::Ping(p))) => { let _ = tx.send(Message::Pong(p)).await; }
+                Some(Ok(Message::Close(_))) | None => break,
+                Some(Err(_)) => break,
+                _ => {}
+            },
+            ev = events.recv() => match ev {
+                Ok(value) => {
+                    if tx.send(Message::Text(value.to_string().into())).await.is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                // všetky sendery zmizli = chat skončil
+                Err(_) => break,
+            },
+            revoked = rev.recv() => {
+                if let Ok(id) = revoked {
+                    if id == device_id {
+                        let _ = tx.send(Message::Text(json!({ "type": "device-revoked" }).to_string().into())).await;
+                        let _ = tx.send(Message::Close(None)).await;
+                        break;
+                    }
+                }
+            },
+        }
+    }
+}
+
 fn size_frame(cols: u16, rows: u16, owner: &str) -> Message {
     Message::Text(
         json!({ "type": "size", "cols": cols, "rows": rows, "owner": owner })
@@ -670,5 +882,38 @@ async fn term_loop(app: AppHandle, tab_id: String, device_id: String, shared: Ar
     {
         let state = app.state::<AppState>();
         remote::log(&state, &format!("telefón sa odpojil od tabu {tab_id}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn na_telefon_idu_taby_okrem_browsera_a_loginu() {
+        // PTY taby (claude, shell, spúšťač) telefón vidí
+        assert!(is_remote_tab(&serde_json::json!({"id": "t1"})));
+        assert!(is_remote_tab(&serde_json::json!({"id": "t6", "kind": "shell"})));
+        assert!(is_remote_tab(&serde_json::json!({"id": "t7", "kind": "launcher"})));
+        // chatový tab ide tiež — telefón ho otvorí ako chat (view: "chat")
+        assert!(is_remote_tab(&serde_json::json!({"id": "t2", "view": "chat"})));
+        assert!(!is_remote_tab(&serde_json::json!({"id": "t3", "kind": "browser"})));
+        assert!(!is_remote_tab(&serde_json::json!({"id": "t4", "kind": "login"})));
+    }
+
+    #[test]
+    fn upload_prijme_len_obrazky() {
+        assert_eq!(upload_ext("image/png"), Some("png"));
+        assert_eq!(upload_ext("IMAGE/JPEG"), Some("jpg"));
+        assert_eq!(upload_ext("image/heic"), Some("heic"));
+        assert_eq!(upload_ext("application/pdf"), None);
+        assert_eq!(upload_ext("image/svg+xml"), None);
+    }
+
+    #[test]
+    fn upload_base64_s_prefixom_aj_bez() {
+        assert_eq!(decode_upload("aGVsbG8="), Some(b"hello".to_vec()));
+        assert_eq!(decode_upload("data:image/png;base64,aGVsbG8="), Some(b"hello".to_vec()));
+        assert_eq!(decode_upload("to nie je base64"), None);
     }
 }

@@ -234,6 +234,7 @@ pub fn run() {
             chat::chat_write,
             chat::chat_kill,
             chat::chat_history,
+            chat::chat_statusline,
             clipboard::clipboard_has_image,
             clipboard::clipboard_save_image,
             clipboard::clipboard_read_text,

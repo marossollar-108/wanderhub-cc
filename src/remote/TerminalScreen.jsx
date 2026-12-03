@@ -49,6 +49,9 @@ export default function TerminalScreen({ data, tab, onBack }) {
   const [tplOpen, setTplOpen] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState(null);
+  const fileRef = useRef(null); // skrytý výber fotky
+  const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState(null);
 
   const send = useCallback((obj) => {
     const ws = wsRef.current;
@@ -218,6 +221,30 @@ export default function TerminalScreen({ data, tab, onBack }) {
     setText('');
   };
 
+  // fotka z telefónu: appka ju uloží do <profil>/paste/ a do poľa vloží cestu k súboru
+  const pickPhoto = () => fileRef.current?.click();
+  const onPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // ten istý súbor sa dá vybrať znova
+    if (!file) return;
+    setPhotoError(null);
+    setUploading(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ''));
+        r.onerror = () => reject(new Error('Súbor sa nepodarilo prečítať.'));
+        r.readAsDataURL(file);
+      });
+      const res = await api.uploadPhoto(file.type || 'image/jpeg', dataUrl, file.name);
+      if (res?.path) setText((draft) => (draft.trim() ? `${draft} ${res.path}` : res.path));
+    } catch (err) {
+      setPhotoError(err && err.message ? String(err.message) : 'Fotku sa nepodarilo nahrať.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const restart = async () => {
     setError(null);
     setStatus('connecting');
@@ -231,6 +258,7 @@ export default function TerminalScreen({ data, tab, onBack }) {
 
   return (
     <div className="rm-term-screen">
+      <input ref={fileRef} className="rm-file" type="file" accept="image/*" onChange={onPhoto} />
       <header className="rm-term-head">
         <button type="button" className="rm-icon-btn" onClick={() => onBack()} aria-label="Späť">
           ‹
@@ -272,6 +300,12 @@ export default function TerminalScreen({ data, tab, onBack }) {
         </div>
       )}
 
+      {photoError && (
+        <div className="rm-term-note">
+          <span className="rm-error">{photoError}</span>
+        </div>
+      )}
+
       {tplOpen && (
         <div className="rm-tpl-bar">
           {templates.length === 0 && <span className="rm-muted small">Žiadne šablóny.</span>}
@@ -301,6 +335,16 @@ export default function TerminalScreen({ data, tab, onBack }) {
             {label}
           </button>
         ))}
+        <button
+          type="button"
+          className="rm-key"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={pickPhoto}
+          disabled={uploading}
+          title="Poslať fotku do session"
+        >
+          {uploading ? '…' : '📷'}
+        </button>
         <button
           type="button"
           className={`rm-key tpl${tplOpen ? ' on' : ''}`}

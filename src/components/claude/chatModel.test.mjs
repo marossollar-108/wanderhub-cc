@@ -131,3 +131,48 @@ test('popis nástroja a pomocné funkcie', () => {
   assert.equal(cleanUserText('  x <system-reminder>y</system-reminder> '), 'x');
   assert.equal(interruptLine('r1').request.subtype, 'interrupt');
 });
+
+test('názov session z Claude Code ide do meta (pre pátičku)', () => {
+  const s = run([
+    { type: 'system', subtype: 'init', model: 'm1' },
+    { type: 'system', subtype: 'session_title_changed', title: '  WANDER-FIND-MOVIE  ' },
+  ]);
+  assert.equal(s.meta.title, 'WANDER-FIND-MOVIE');
+  assert.equal(s.meta.model, 'm1');
+  // prázdny názov (napr. po vymazaní) hlavičku nemení
+  const t = run([{ type: 'system', subtype: 'session_title_changed', title: '   ' }], s);
+  assert.equal(t.meta.title, 'WANDER-FIND-MOVIE');
+});
+
+test('farba session z /color (naživo aj z histórie)', () => {
+  const live = run([
+    {
+      type: 'assistant',
+      local_command_run: { command: 'color', args: 'red' },
+      message: { model: '<synthetic>', content: [{ type: 'text', text: 'Session color set to: red' }] },
+    },
+  ]);
+  assert.equal(live.meta.sessionColor, 'red');
+  // história: Claude Code drží farbu len v pamäti, v prepise je výstup príkazu
+  const hist = reduceEvent(
+    initialChat(),
+    { type: 'user', message: { content: '<local-command-stdout>Session color set to: blue</local-command-stdout>' } },
+    true,
+  );
+  assert.equal(hist.meta.sessionColor, 'blue');
+  const reset = reduceEvent(
+    hist,
+    { type: 'user', message: { content: '<local-command-stdout>Session color reset to default</local-command-stdout>' } },
+    true,
+  );
+  assert.equal(reset.meta.sessionColor, null);
+  // neznáma farba sa nezapíše
+  const bad = run([
+    {
+      type: 'assistant',
+      local_command_run: { command: 'color', args: 'rainbow' },
+      message: { content: [{ type: 'text', text: '"rainbow" isn\'t an available color. Options: red, blue' }] },
+    },
+  ]);
+  assert.equal(bad.meta.sessionColor, undefined);
+});

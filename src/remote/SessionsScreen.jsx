@@ -25,7 +25,8 @@ function TabRow({ tab, onOpen, onStart }) {
     longFired.current = false;
     press.current = setTimeout(() => {
       longFired.current = true;
-      if (!tab.running) onStart(tab);
+      // chat z telefónu spustiť nevieme — musí bežať na Macu
+      if (!tab.running && tab.view !== 'chat') onStart(tab);
     }, 550);
   };
   const cancel = () => clearTimeout(press.current);
@@ -51,7 +52,7 @@ function TabRow({ tab, onOpen, onStart }) {
       <span className="rm-tab-text">
         <span className="rm-tab-label">{tab.label}</span>
         <span className="rm-tab-sub">
-          {tab.kind === 'shell' ? '>_ ' : tab.kind === 'launcher' ? '▸ ' : ''}
+          {tab.kind === 'shell' ? '>_ ' : tab.kind === 'launcher' ? '▸ ' : tab.view === 'chat' ? 'chat · ' : ''}
           {tab.folder || 'bez priečinka'}
         </span>
       </span>

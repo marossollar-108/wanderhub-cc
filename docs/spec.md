@@ -1,8 +1,8 @@
 # WanderHUB CC — špecifikácia v1
 
 Osekaná sestra WanderHUB (`~/Documents/GitHub/wander-hub`): **Claude Code sessiony,
-čistý lokálny terminál + nastavenia**. Žiadny Consult, sync, logy. Vstavaný prehliadač
-sa pripravuje (priorita: Linux).
+čistý lokálny terminál, voliteľný chat (prototyp) a nastavenia**. Žiadny Consult, sync,
+logy. Vstavaný prehliadač je hotový na Linuxe (v4); na macOS a Windows je zatiaľ stub.
 
 Jedna nainštalovaná `.app` = jeden **profil** = jedno predplatné (alebo API kľúč,
 alebo DeepSeek, alebo Grok).
@@ -342,7 +342,7 @@ v `tabLogic.js`.
 | `src/App.jsx`, `src/main.jsx`, `src/styles/global.css` (tokeny light/dark, `--accent`) | scaffold |
 | `src/profileLabel.js` — meno appky, titulok okna, modely DeepSeeku | scaffold |
 | `src/components/claude/*` + `src/styles/claude.css` | Claude panel |
-| `src/components/claude/ChatView.jsx`, `chatModel.js`, `Markdown.jsx` + `src/styles/chat.css` — chatový režim tabu | Claude panel |
+| `src/components/claude/ChatView.jsx`, `chatModel.js`, `Markdown.jsx`, `ansi.js` + `src/styles/chat.css` — chatový režim tabu | Claude panel |
 | `src/components/browser/BrowserPane.jsx` + `src/styles/browser.css` | Prehliadač (Linux) |
 | `src/components/settings/*` + `src/styles/settings.css` | Nastavenia |
 | `src/components/RemotePairDialog.jsx` — dialóg párovania telefónu (vlastník App) | Remote |
@@ -521,10 +521,30 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
   `insertText`, `sendText`). Vložený obrázok (Cmd/Ctrl+V) sa uloží cez
   `clipboard_save_image` a pošle ako cesta k súboru. Bodka tabu cez `setTabTitle`
   (◐ počas práce, ✳ po `result`).
+- **Pátička:** `chat_statusline` spustí `statusLine` príkaz z nastavení
+  (`<config>/settings.json`; prebíja ho projekt a `.claude/settings.local.json`) a pošle mu
+  JSON, aký inak dostáva od Claude Code: `session_id`, `transcript_path`, `cwd`, `model`,
+  `context_window` (posledná odpoveď z prepisu, okno podľa režimu — DeepSeek 786 432,
+  Grok podľa modelu, Claude okno modelu) a `session_name` z udalosti
+  `session_title_changed`. Výstup (ANSI) sa vykreslí pod vstupné pole, pod ním riadok
+  „▶▶ bypass permissions on“ (session beží s `--dangerously-skip-permissions`). Farbu
+  názvu v riadku „téma“ určuje `/color`; Claude Code ju drží len v pamäti, preto ju chat
+  číta z udalosti `local_command_run` (naživo) a z textu príkazu v prepise (po obnovení
+  session) a berie farbu z ANSI palety témy. Bez `statusLine` alebo pri chybe
+  sa pátička neukáže.
+- **Téma:** chat preberá tému terminálu tabu (`resolveTabTheme`): pozadie a text z nej,
+  plochy a okraje sa dopočítajú zmiešaním, akcent je modrá témy (`themes.js →
+  chatThemeVars`). Svetlosť témy určuje aj paletu pátičky a farbu názvu z `/color`
+  (`sessionColorHex`). Prepnutie témy tabu teda mení aj chat.
 - **Neobsahuje (zatiaľ):** interaktívne obrazovky Claude Code (`/login`, `/config`, výber
   pri `/resume`, menu lomkových príkazov) — na ne je prepnutie na terminál; otázky na
-  povolenia (session beží so `--dangerously-skip-permissions` ako terminál); Remote
-  z mobilu (telefón vidí len PTY taby); téma okna tabu (chat používa tému appky).
+  povolenia (session beží so `--dangerously-skip-permissions` ako terminál); spustenie
+  chatu z telefónu (telefón sa pripojí len k bežiacemu chatu, viď nižšie).
+- **Telefón:** chatový tab je v zozname ako `chat` a telefón ho otvorí ako chatovú
+  obrazovku (`src/remote/ChatScreen.jsx`): história z prepisu (`GET
+  /api/tabs/:id/chat/history`) + živé stream-json udalosti (`WS /api/chats/:chatId`),
+  vstup `{type:"user", text}` a prerušenie `{type:"interrupt"}` tamtiež. Chat musí bežať
+  na Macu — z telefónu sa zatiaľ nespúšťa.
 
 | príkaz | vstup | výstup |
 |---|---|---|
@@ -532,6 +552,7 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
 | `chat_write` | `{ chatId, message }` (JSON objekt, pošle sa ako jeden riadok) | — |
 | `chat_kill` | `{ chatId }` | — |
 | `chat_history` | `{ sessionId }` | `[{ type: "user" \| "assistant", message }]` |
+| `chat_statusline` | `{ chatId, model, title, theme }` | `string \| null` (ANSI výstup statusline) |
 
 ---
 
@@ -643,12 +664,16 @@ odvolanie, otvorenie/založenie tabu – nikdy obsah terminálu), rotácia pri 1
 | `POST /api/tabs` `{ kind: "claude" \| "shell", folder, label? }` | desktop založí tab → `{ tabId, running, kind, folder, label }` |
 | `POST /api/tabs/:tabId/start` | spustí zastavenú session (desktop urobí „Spustiť znova“ / `--resume`) |
 | `GET /api/templates` | `{ templates }` |
+| `POST /api/upload` `{ mime, data (base64), name? }` | fotka z telefónu → `{ path }` (uloží do `<profil>/paste/`, max 20 MB, len obrázky) |
 | `WS /api/events` | `tabs-changed`, `tab-activity { tabId, activity, title }`, `tab-exit { tabId, code }`, `device-revoked` (socket sa zavrie) |
 | `WS /api/tabs/:tabId/term` | terminál, viď nižšie |
+| `GET /api/tabs/:tabId/chat/history` | `{ events }` — história chatu z prepisu (posledných 400 správ) |
+| `WS /api/chats/:chatId` | živé udalosti chatu (rovnaké stream-json ako desktop); z telefónu `{type:"user", text}` / `{type:"interrupt"}`; server posiela `{type:"error", text}` |
 
-`RemoteTab = { id, kind, label, color (vypočítaná ako tabColor), folder, groupId, pinned,
-running, activity: "working" | "waiting" | "idle" | "stopped", title, lastOutputAt, themeId }`.
-Taby `browser` a `login` sa neposielajú.
+`RemoteTab = { id, kind, view ("terminal" | "chat"), chatId (bežiaci chat alebo null),
+label, color (vypočítaná ako tabColor), folder, groupId, pinned, running,
+activity: "working" | "waiting" | "idle" | "stopped", title, lastOutputAt, themeId }`.
+Taby `browser` a `login` sa neposielajú; chatový tab telefón otvorí ako chat.
 
 ### Terminál (`WS /api/tabs/:tabId/term`)
 
@@ -729,8 +754,11 @@ s addon-fit a addon-unicode11 (bez webgl, na mobile canvas/DOM).
   farebný pruh, label, priečinok, bodka aktivity (rovnaká logika ako `activity.js`),
   „pred 3 min“. Živé cez WS `/api/events`. Ťuk = otvoriť, dlhý ťuk na zastavenú session =
   „Spustiť“. Tlačidlo + Nová (Claude / Terminál, hľadanie priečinka).
+- Obrazovka Chat (chatové taby): bubliny, karty nástrojov, vstup a prerušenie; história
+  z prepisu a živé udalosti cez `WS /api/chats/:chatId`. Pripojí sa len k bežiacemu chatu.
 - Obrazovka Terminál: horná lišta (← späť, label, „Prispôsobiť mobilu“), xterm, nad
-  klávesnicou pás kláves Esc Tab ↑ ↓ ← → Ctrl-C ⏎ (Shift+Enter = nový riadok) / Šablóny.
+  klávesnicou pás kláves Esc Tab ↑ ↓ ← → Ctrl-C ⏎ (Shift+Enter = nový riadok) / Šablóny /
+  📷 (fotka z telefónu — appka ju uloží do `<profil>/paste/` a do poľa vloží cestu).
   Dole pole na písanie (natívna textarea – funguje diktovanie Gboardu a diakritika):
   „Odoslať“ pošle text ako bracketed paste + `\r`. Písanie priamo do xtermu ostáva možné.
 - Service worker (`public/sw.js`) cachuje len kostru appky (nie dáta); bez spojenia stránka
@@ -764,7 +792,8 @@ zopakovať krok 8 (vlastná URL / port).
   spustiť/založiť session, autostart, caffeinate, sekcia v Nastaveniach, PWA.
 - **F2:** push notifikácia „Claude čaká na odpoveď“ (Web Push cez VAPID – jediná vec, ktorá
   ide mimo tailnet, cez FCM; obsah notifikácie len label tabu), poslať fotku z telefónu do
-  session (upload do `<profil>/paste/` → cesta do PTY), šablóny ako čipy.
+  session (upload do `<profil>/paste/` → cesta do poľa správy — **hotové**), šablóny ako čipy
+  (hotové už v F1).
 - **F3:** ďalšie telefóny a ľudia (iPhone – Safari PWA, ten istý kód; viac loginov
   v `allowedLogins`, oprávnenie na úrovni tabu/skupiny).
 
@@ -865,8 +894,9 @@ iné okno (`ready: true`), lišta ponúkne len „Reštartovať“ → `update_r
 - Linux: tag `linux-latest`, len appka z `.deb` (`/usr/bin/wanderhub-cc`, bez `APPIMAGE`).
   `pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y <cesta>` (okno na heslo;
   kód 126/127 = „zrušená“).
-- macOS: tag `macos-latest` (univerzálny `.app` v zipe, podpis ad-hoc), len hlavná appka
-  `/Applications/WanderHUB CC.app` (klony lištu neukazujú). `ditto -x -k`, starý bundle sa
+- macOS: tag `macos-latest` (univerzálny `.app` v zipe, podpis ad-hoc). Aktualizovať môže
+  hlavná appka `/Applications/WanderHUB CC.app` aj klon; nová verzia sa vždy inštaluje do
+  hlavnej appky. `ditto -x -k`, starý bundle sa
   premenuje na `/Applications/.WanderHUB CC.old.app`, nový sa nakopíruje cez `ditto` (pri
   chybe sa starý vráti), `xattr -cr`. Potom sa program `Contents/MacOS/wanderhub-cc`
   nakopíruje do každého klonu `/Applications/CC *.app` s `Contents/Resources/profile.json`

@@ -1,4 +1,5 @@
 // Farebné témy terminálu. Tvar témy: viď docs/spec.md (sekcia `state.json`).
+import { readableText } from '../components/claude/tabLogic.js';
 
 const FONT_FAMILY = '"JetBrains Mono", "SF Mono", Menlo, monospace';
 
@@ -233,6 +234,65 @@ export function resolveTabTheme(state, tab) {
   const id = tab && tab.themeId;
   const own = id && (BUILTIN_THEMES.find((t) => t.id === id) || custom.find((t) => t.id === id));
   return own || getTheme(state, state.settings && state.settings.terminalThemeId);
+}
+
+function parseHex(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return null;
+  return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+}
+
+function toHex(rgb) {
+  return `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Zmieša farby `a` → `b` (`t`: 0 = a, 1 = b). Neplatný vstup vráti `a`. */
+export function mixHex(a, b, t) {
+  const ca = parseHex(a);
+  const cb = parseHex(b);
+  if (!ca || !cb) return a;
+  const k = Math.max(0, Math.min(1, t));
+  return toHex(ca.map((v, i) => v + (cb[i] - v) * k));
+}
+
+/**
+ * Téma terminálu → CSS premenné pre chatový pohľad. Chat nemá mriežku znakov, preto
+ * z témy preberá pozadie a text, plochy a okraje dopočíta zmiešaním; akcent je modrá témy.
+ */
+export function chatThemeVars(theme) {
+  const colors = (theme && theme.colors) || {};
+  const bg = colors.background || '#ffffff';
+  const fg = colors.foreground || '#1a1a1a';
+  const accent = colors.blue || colors.cursor || '#0969da';
+  return {
+    '--bg': bg,
+    '--text': fg,
+    '--text-muted': mixHex(bg, fg, 0.62),
+    '--surface': mixHex(bg, fg, 0.07),
+    '--surface-2': mixHex(bg, fg, 0.12),
+    '--border': mixHex(bg, fg, 0.18),
+    '--accent': accent,
+    '--accent-text': readableText(accent) || '#ffffff',
+    '--danger': colors.red || '#c4001f',
+  };
+}
+
+/** Farby `/color` → ANSI kľúč témy (oranžová a ružová nemajú vlastný ANSI slot). */
+const SESSION_ANSI = {
+  red: 'brightRed',
+  blue: 'brightBlue',
+  green: 'brightGreen',
+  yellow: 'brightYellow',
+  purple: 'brightMagenta',
+  orange: 'yellow',
+  pink: 'magenta',
+  cyan: 'brightCyan',
+};
+
+/** Farba názvu session z `/color` podľa palety témy (null, keď sa nedá). */
+export function sessionColorHex(theme, name) {
+  const key = SESSION_ANSI[String(name || '').toLowerCase()];
+  return (key && theme && theme.colors && theme.colors[key]) || null;
 }
 
 /** Možnosti pre `new Terminal(...)`; `fontZoom` sa pripočíta k veľkosti písma (min 9). */

@@ -76,6 +76,26 @@ function addFinalBlocks(s, msg) {
   });
 }
 
+/** Farby, ktoré Claude Code ponúka v `/color` (default = zrušenie farby). */
+export const SESSION_COLORS = Object.freeze(['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan']);
+
+/**
+ * Farba session z výstupu `/color`. Claude Code ju drží len v pamäti (a v cloud session),
+ * preto ju čítame z textu príkazu — v prepise je „Session color set to: red“ /
+ * „Session color reset to default“.
+ */
+function applyColorText(s, text) {
+  const raw = String(text || '');
+  const m = raw.match(/Session color set to:\s*([a-zA-Z]+)/);
+  if (m && SESSION_COLORS.includes(m[1].toLowerCase())) {
+    return { ...s, meta: { ...s.meta, sessionColor: m[1].toLowerCase() } };
+  }
+  if (/Session color reset to default/i.test(raw)) {
+    return { ...s, meta: { ...s.meta, sessionColor: null } };
+  }
+  return s;
+}
+
 /** Výsledky nástrojov a text z udalosti `user`. */
 function addUser(s, msg, fromHistory) {
   const content = msg?.content;
@@ -101,6 +121,8 @@ function addUser(s, msg, fromHistory) {
       texts.push('[obrázok]');
     }
   }
+  // farba session z `/color` (aj z histórie, keď sa tab obnoví)
+  if (texts.length) state = applyColorText(state, texts.join('\n'));
   // naživo píše používateľ cez addUserMessage; tu sa text pridá len z histórie
   if (fromHistory && texts.length) {
     const raw = texts.join('\n');
@@ -162,6 +184,10 @@ export function reduceEvent(s, ev, fromHistory = false) {
   if (!ev || typeof ev !== 'object') return s;
   switch (ev.type) {
     case 'system':
+      // názov session (Claude Code ho mení pri /rename aj pri prvom pomenovaní)
+      if (ev.subtype === 'session_title_changed' && typeof ev.title === 'string' && ev.title.trim()) {
+        return { ...s, meta: { ...s.meta, title: ev.title.trim() } };
+      }
       if (ev.subtype === 'init') {
         return {
           ...s,
@@ -178,8 +204,24 @@ export function reduceEvent(s, ev, fromHistory = false) {
       return s;
     case 'stream_event':
       return addStream(s, ev);
-    case 'assistant':
-      return addFinalBlocks(s, ev.message || {});
+    case 'assistant': {
+      // `/color red` príde ako syntetická odpoveď s `local_command_run` — z nej je
+      // farba session naživo (v prepise ostane len text, preto aj applyColorText nižšie)
+      const cmd = ev.local_command_run;
+      let next = s;
+      if (cmd && cmd.command === 'color') {
+        const text = (Array.isArray(ev.message?.content) ? ev.message.content : [])
+          .map((c) => (c?.type === 'text' ? c.text : ''))
+          .join('\n');
+        const name = String(cmd.args || '').trim().toLowerCase();
+        if (!name || /reset to default/i.test(text)) {
+          next = { ...s, meta: { ...s.meta, sessionColor: null } };
+        } else if (!/isn't an available color/i.test(text) && SESSION_COLORS.includes(name)) {
+          next = { ...s, meta: { ...s.meta, sessionColor: name } };
+        }
+      }
+      return addFinalBlocks(next, ev.message || {});
+    }
     case 'user':
       return addUser(s, ev.message, fromHistory);
     case 'result': {

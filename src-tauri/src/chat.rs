@@ -3,7 +3,9 @@
 // Spustenie (účet, kľúče, env, login shell) je rovnaké ako pri PTY — `pty::plan_launch`.
 use serde::Serialize;
 use serde_json::Value;
-use std::io::{BufRead, BufReader, Write};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,6 +22,46 @@ const HISTORY_LIMIT: usize = 400;
 pub struct ChatHandle {
     stdin: ChildStdin,
     child: Arc<Mutex<Child>>,
+    /// Pátička chatu: prostredie, priečinok a id session z jej spustenia.
+    status: StatusCtx,
+    /// Tab, pod ktorým chat beží (telefón podľa neho nájde chat).
+    tab_id: String,
+    /// Udalosti pre telefón (desktop ich dostáva cez Channel).
+    events: tokio::sync::broadcast::Sender<Value>,
+}
+
+/// Bežiaci chat pre telefón: id, session a odber udalostí.
+pub struct ChatInfo {
+    pub chat_id: String,
+    pub session_id: String,
+    pub events: tokio::sync::broadcast::Sender<Value>,
+}
+
+/// Chat bežiaci v tabu (alebo None, keď tab nemá spustený chat).
+pub fn chat_info_for_tab(app: &AppState, tab_id: &str) -> Option<ChatInfo> {
+    let map = app.chats.lock().unwrap();
+    map.iter().find(|(_, h)| h.tab_id == tab_id).map(|(id, h)| ChatInfo {
+        chat_id: id.clone(),
+        session_id: h.status.session_id.clone(),
+        events: h.events.clone(),
+    })
+}
+
+pub fn chat_info(app: &AppState, chat_id: &str) -> Option<ChatInfo> {
+    let map = app.chats.lock().unwrap();
+    map.get(chat_id).map(|h| ChatInfo {
+        chat_id: chat_id.to_string(),
+        session_id: h.status.session_id.clone(),
+        events: h.events.clone(),
+    })
+}
+
+/// Čo pátička potrebuje o bežiacej session (platí, kým handle existuje).
+#[derive(Clone)]
+struct StatusCtx {
+    env: BTreeMap<String, String>,
+    cwd: PathBuf,
+    session_id: String,
 }
 
 #[derive(Serialize)]
@@ -64,6 +106,8 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_event: Channel<Value>) -> Re
     }
     let app = handle.state::<AppState>();
     let LaunchPlan { program, argv, env, cwd, session_id, resumed } = plan_launch(&app, &opts, &stream_args())?;
+    // pátička potrebuje rovnaké prostredie a priečinok ako samotná session
+    let status = StatusCtx { env: env.clone(), cwd: cwd.clone(), session_id: session_id.clone() };
 
     let mut child = Command::new(&program)
         .args(&argv)
@@ -80,13 +124,17 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_event: Channel<Value>) -> Re
     let stderr = child.stderr.take().ok_or("Čítanie zo session zlyhalo.")?;
     let chat_id = uuid::Uuid::new_v4().to_string();
     let child = Arc::new(Mutex::new(child));
+    // udalosti tečú aj na telefón (broadcast); desktop ich dostáva cez Channel
+    let (events, _) = tokio::sync::broadcast::channel::<Value>(512);
 
     // stdout: riadok = udalosť
     let out_events = on_event.clone();
+    let out_bcast = events.clone();
     let out_thread = std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
             if let Some(ev) = line_event(&line) {
+                let _ = out_bcast.send(ev.clone());
                 if out_events.send(ev).is_err() {
                     break;
                 }
@@ -95,11 +143,14 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_event: Channel<Value>) -> Re
     });
     // stderr: chyby claude ukážeme v chate ako systémovú hlášku
     let err_events = on_event;
+    let err_bcast = events.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines() {
             let Ok(line) = line else { break };
             if !line.trim().is_empty() {
-                let _ = err_events.send(serde_json::json!({ "type": "stderr", "text": line }));
+                let ev = serde_json::json!({ "type": "stderr", "text": line });
+                let _ = err_bcast.send(ev.clone());
+                let _ = err_events.send(ev);
             }
         }
     });
@@ -122,7 +173,10 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_event: Channel<Value>) -> Re
         let _ = exit_handle.emit("chat-exit", serde_json::json!({ "chatId": exit_id, "code": code }));
     });
 
-    app.chats.lock().unwrap().insert(chat_id.clone(), ChatHandle { stdin, child });
+    app.chats.lock().unwrap().insert(
+        chat_id.clone(),
+        ChatHandle { stdin, child, status, tab_id: opts.tab_id.clone(), events },
+    );
     Ok(ChatSpawnResult { chat_id, session_id, resumed })
 }
 
@@ -136,11 +190,16 @@ pub async fn chat_spawn(handle: AppHandle, opts: SpawnOpts, on_event: Channel<Va
 /// Pošle jeden JSON riadok na stdin (správa používateľa, prerušenie…).
 #[tauri::command]
 pub fn chat_write(app: tauri::State<'_, AppState>, chat_id: String, message: Value) -> Result<(), String> {
+    write_line(&app, &chat_id, &message)
+}
+
+/// Zapíše jeden JSON riadok do bežiaceho chatu (desktop aj telefón).
+pub fn write_line(app: &AppState, chat_id: &str, message: &Value) -> Result<(), String> {
     if !message.is_object() {
         return Err("Neplatná správa.".into());
     }
     let mut map = app.chats.lock().unwrap();
-    let h = map.get_mut(&chat_id).ok_or("Session už neexistuje.")?;
+    let h = map.get_mut(chat_id).ok_or("Session už neexistuje.")?;
     let mut line = message.to_string();
     line.push('\n');
     h.stdin
@@ -163,6 +222,206 @@ pub fn kill_all(app: &AppState) {
     for h in app.chats.lock().unwrap().values() {
         let _ = h.child.lock().unwrap().kill();
     }
+}
+
+// ─── Pátička chatu (statusline) ────────────────────────────────────────────────
+// Chat nemá terminál, takže statusline od Claude Code nemá kto vykresliť. Appka preto
+// spustí ten istý `statusLine` príkaz z nastavení (rovnaké ako v termináli) a pošle mu
+// JSON, aký inak dostáva od Claude Code.
+
+/// Priečinok s konfiguráciou session (prepisy, nastavenia). Main režim `WHCC_CONFIG_DIR` nemá.
+fn config_dir_of(env: &BTreeMap<String, String>) -> PathBuf {
+    env.get("WHCC_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| account::home().join(".claude"))
+}
+
+/// `statusLine` príkaz z nastavení; poradie ako v Claude Code: používateľ < projekt < local.
+fn statusline_command(config_dir: &Path, cwd: &Path) -> Option<String> {
+    let sources = [
+        config_dir.join("settings.json"),
+        cwd.join(".claude").join("settings.json"),
+        cwd.join(".claude").join("settings.local.json"),
+    ];
+    let mut found = None;
+    for file in sources {
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+        let Some(sl) = v.get("statusLine") else { continue };
+        let cmd = sl.as_str().map(str::to_owned).or_else(|| sl.get("command").and_then(Value::as_str).map(str::to_owned));
+        if let Some(cmd) = cmd {
+            let cmd = cmd.trim();
+            if !cmd.is_empty() {
+                found = Some(cmd.to_string());
+            }
+        }
+    }
+    found
+}
+
+/// Prepis session: `<config>/projects/*/<sessionId>.jsonl`.
+fn transcript_path(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
+    let file = format!("{session_id}.jsonl");
+    std::fs::read_dir(config_dir.join("projects"))
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path().join(&file))
+        .find(|p| p.is_file())
+}
+
+/// Posledný kus súboru — na tokeny stačí koniec prepisu, nie celý (môže mať desiatky MB).
+fn tail_text(path: &Path, max: u64) -> Option<String> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    if len > max {
+        f.seek(SeekFrom::Start(len - max)).ok()?;
+    }
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Posledná odpoveď hlavného vlákna → (vstupné tokeny, výstupné tokeny) do modulu „kontext“.
+fn last_usage(text: &str) -> Option<(u64, u64)> {
+    for line in text.lines().rev() {
+        if !line.contains("\"usage\"") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v.get("type").and_then(Value::as_str) != Some("assistant") {
+            continue;
+        }
+        if v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let Some(usage) = v.get("message").and_then(|m| m.get("usage")) else { continue };
+        let n = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
+        let input = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens");
+        if input > 0 {
+            return Some((input, n("output_tokens")));
+        }
+    }
+    None
+}
+
+/// Okno kontextu tak, ako ho vidí statusline: DeepSeek a Grok majú vlastné (prológ session),
+/// pri Claude platí okno modelu (appka drží autocompact na 350k pre 1M modely).
+fn context_window(env: &BTreeMap<String, String>, model: &str) -> Option<u64> {
+    if env.contains_key("WHCC_DEEPSEEK_KEY") {
+        return Some(786_432); // rovnaké okno ako prológ v shell.rs
+    }
+    if env.contains_key("WHCC_GROK_KEY") {
+        return env.get("WHCC_GROK_AUTOCOMPACT").and_then(|v| v.parse().ok());
+    }
+    Some(if model.contains("[1m]") { 350_000 } else { 200_000 })
+}
+
+fn model_name(env: &BTreeMap<String, String>, model: &str) -> String {
+    let model = model.trim();
+    if !model.is_empty() {
+        return model.to_string();
+    }
+    env.get("WHCC_DEEPSEEK_MODEL").or_else(|| env.get("WHCC_GROK_MODEL")).cloned().unwrap_or_default()
+}
+
+/// Prostredie statusline: bez autocompact okna (to ide v JSON) a s `ANTHROPIC_*`, ktoré inak
+/// exportuje až prológ session — podľa nich statusline pozná DeepSeek/Grok aj zostatok.
+fn statusline_env(ctx: &StatusCtx, theme: &str) -> BTreeMap<String, String> {
+    let mut env = ctx.env.clone();
+    env.remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
+    env.insert("CLAUDE_CONFIG_DIR".into(), config_dir_of(&ctx.env).to_string_lossy().into_owned());
+    if let Some(key) = env.get("WHCC_DEEPSEEK_KEY").cloned() {
+        env.insert("ANTHROPIC_AUTH_TOKEN".into(), key);
+        env.insert("ANTHROPIC_BASE_URL".into(), "https://api.deepseek.com/anthropic".into());
+        if let Some(m) = env.get("WHCC_DEEPSEEK_MODEL").cloned() {
+            env.insert("ANTHROPIC_MODEL".into(), m);
+        }
+    } else if let Some(key) = env.get("WHCC_GROK_KEY").cloned() {
+        env.insert("ANTHROPIC_AUTH_TOKEN".into(), key);
+        env.insert("ANTHROPIC_BASE_URL".into(), "https://api.x.ai".into());
+        if let Some(m) = env.get("WHCC_GROK_MODEL").cloned() {
+            env.insert("ANTHROPIC_MODEL".into(), m);
+        }
+    }
+    env.insert("TERM".into(), "xterm-256color".into());
+    env.insert("COLORTERM".into(), "truecolor".into());
+    env.insert("CC_STATUSLINE_THEME".into(), if theme == "light" { "light" } else { "dark" }.into());
+    env
+}
+
+/// Vstup, aký Claude Code posiela statusline (skript číta tieto polia).
+fn status_input(ctx: &StatusCtx, model: &str, title: &str, window: Option<u64>) -> Value {
+    let transcript = transcript_path(&config_dir_of(&ctx.env), &ctx.session_id);
+    let usage =
+        transcript.as_deref().and_then(|p| tail_text(p, 512 * 1024)).as_deref().and_then(last_usage).unwrap_or((0, 0));
+    let cwd = ctx.cwd.to_string_lossy().into_owned();
+    let mut v = serde_json::json!({
+        "hook_event_name": "Status",
+        "session_id": ctx.session_id,
+        "transcript_path": transcript.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+        "cwd": cwd,
+        "model": { "id": model, "display_name": model },
+        "workspace": { "current_dir": cwd, "project_dir": cwd },
+        "output_style": { "name": "default" },
+        "context_window": {
+            "total_input_tokens": usage.0,
+            "total_output_tokens": usage.1,
+            "context_window_size": window,
+        },
+    });
+    let title = title.trim();
+    if !title.is_empty() {
+        v["session_name"] = Value::String(title.to_string());
+    }
+    v
+}
+
+/// Spustí statusline príkaz s JSON na stdin a vráti jeho výstup (ANSI).
+fn run_statusline(command: &str, env: &BTreeMap<String, String>, input: &Value) -> Option<String> {
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", command])
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input.to_string().as_bytes());
+    } // drop zavrie rúru — inak by skript čakal na koniec vstupu
+    let out = child.wait_with_output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// Pátička chatu: výstup statusline príkazu (ANSI) alebo `None`, keď session už neexistuje,
+/// `statusLine` nie je nastavený alebo príkaz zlyhal.
+#[tauri::command]
+pub async fn chat_statusline(
+    handle: AppHandle,
+    chat_id: String,
+    model: String,
+    title: String,
+    theme: String,
+) -> Result<Option<String>, String> {
+    let ctx = {
+        let app = handle.state::<AppState>();
+        let map = app.chats.lock().unwrap();
+        map.get(&chat_id).map(|h| h.status.clone())
+    };
+    let Some(ctx) = ctx else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || {
+        let command = statusline_command(&config_dir_of(&ctx.env), &ctx.cwd)?;
+        let model = model_name(&ctx.env, &model);
+        let window = context_window(&ctx.env, &model);
+        let input = status_input(&ctx, &model, &title, window);
+        run_statusline(&command, &statusline_env(&ctx, &theme), &input)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Z riadkov prepisu nechá len správy používateľa a asistenta hlavného vlákna (bez subagentov
@@ -188,24 +447,29 @@ fn history_from_lines<'a>(lines: impl Iterator<Item = &'a str>, limit: usize) ->
 pub async fn chat_history(handle: AppHandle, session_id: String) -> Result<Vec<Value>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<AppState>();
-        let config_dir = account::prepare_launch(&app)?.session_config_dir;
-        // overí aj tvar id (žiadne lomky ani bodky)
-        if !account::session_file_exists(&config_dir, &session_id) {
-            return Ok(vec![]);
-        }
-        let dir = config_dir.join("projects");
-        let file = format!("{session_id}.jsonl");
-        let path = std::fs::read_dir(&dir)
-            .map_err(|e| e.to_string())?
-            .filter_map(|e| e.ok())
-            .map(|e| e.path().join(&file))
-            .find(|p| p.is_file())
-            .ok_or("Prepis session sa nenašiel.")?;
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("Prepis sa nedá prečítať: {e}"))?;
-        Ok(history_from_lines(text.lines(), HISTORY_LIMIT))
+        session_history(&app, &session_id)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// História session z prepisu — spoločná pre desktop a telefón.
+pub fn session_history(app: &AppState, session_id: &str) -> Result<Vec<Value>, String> {
+    let config_dir = account::prepare_launch(app)?.session_config_dir;
+    // overí aj tvar id (žiadne lomky ani bodky)
+    if !account::session_file_exists(&config_dir, session_id) {
+        return Ok(vec![]);
+    }
+    let dir = config_dir.join("projects");
+    let file = format!("{session_id}.jsonl");
+    let path = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path().join(&file))
+        .find(|p| p.is_file())
+        .ok_or("Prepis session sa nenašiel.")?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("Prepis sa nedá prečítať: {e}"))?;
+    Ok(history_from_lines(text.lines(), HISTORY_LIMIT))
 }
 
 #[cfg(test)]
@@ -240,5 +504,71 @@ mod tests {
         let h = history_from_lines(lines.iter().copied(), 1);
         assert_eq!(h.len(), 1);
         assert_eq!(h[0]["type"], "assistant");
+    }
+
+    #[test]
+    fn posledna_odpoved_da_tokeny() {
+        let text = concat!(
+            r#"{"type":"assistant","message":{"id":"a","usage":{"input_tokens":10,"cache_read_input_tokens":100,"output_tokens":5}}}"#,
+            "\n",
+            r#"{"type":"user","message":{"content":"x"}}"#,
+            "\n",
+            r#"{"type":"assistant","isSidechain":true,"message":{"id":"s","usage":{"input_tokens":999,"output_tokens":1}}}"#,
+            "\n",
+            r#"{"type":"assistant","message":{"id":"b","usage":{"input_tokens":7,"cache_creation_input_tokens":3,"cache_read_input_tokens":200,"output_tokens":9}}}"#,
+            "\n",
+        );
+        // posledná odpoveď hlavného vlákna: vstup = 7 + 3 + 200, výstup = 9
+        assert_eq!(last_usage(text), Some((210, 9)));
+        assert_eq!(last_usage("nič"), None);
+        assert_eq!(last_usage(r#"{"type":"assistant","message":{"usage":{"output_tokens":3}}}"#), None);
+    }
+
+    #[test]
+    fn okno_podla_rezimu() {
+        let mut deepseek = BTreeMap::new();
+        deepseek.insert("WHCC_DEEPSEEK_KEY".to_string(), "k".to_string());
+        assert_eq!(context_window(&deepseek, "deepseek-flash[1m]"), Some(786_432));
+
+        let mut grok = BTreeMap::new();
+        grok.insert("WHCC_GROK_KEY".to_string(), "k".to_string());
+        grok.insert("WHCC_GROK_AUTOCOMPACT".to_string(), "500000".to_string());
+        assert_eq!(context_window(&grok, "grok-4.7"), Some(500_000));
+
+        let claude = BTreeMap::new();
+        assert_eq!(context_window(&claude, "claude-opus-4-1"), Some(200_000));
+        // 1M model appka oreže autocompact oknom 350k
+        assert_eq!(context_window(&claude, "claude-opus-4-1[1m]"), Some(350_000));
+    }
+
+    #[test]
+    fn statusline_prikaz_a_precedencia() {
+        let dir = std::env::temp_dir().join(format!("whcc-statusline-{}", uuid::Uuid::new_v4()));
+        let proj = dir.join("proj");
+        std::fs::create_dir_all(proj.join(".claude")).unwrap();
+        let write = |p: &Path, text: &str| std::fs::write(p, text).unwrap();
+        write(&dir.join("settings.json"), r#"{"statusLine":{"type":"command","command":"user cmd"}}"#);
+        assert_eq!(statusline_command(&dir, &proj), Some("user cmd".into()));
+        write(&proj.join(".claude/settings.json"), r#"{"statusLine":{"command":"proj cmd"}}"#);
+        assert_eq!(statusline_command(&dir, &proj), Some("proj cmd".into()));
+        write(&proj.join(".claude/settings.local.json"), r#"{"statusLine":"local cmd"}"#);
+        assert_eq!(statusline_command(&dir, &proj), Some("local cmd".into()));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn vstup_pre_statusline() {
+        let ctx = StatusCtx {
+            env: BTreeMap::new(),
+            cwd: PathBuf::from("/tmp/x"),
+            session_id: "sid".into(),
+        };
+        let v = status_input(&ctx, "deepseek-flash", "téma X", Some(786_432));
+        assert_eq!(v["model"]["display_name"], "deepseek-flash");
+        assert_eq!(v["context_window"]["context_window_size"], 786_432);
+        assert_eq!(v["session_name"], "téma X");
+        assert_eq!(v["cwd"], "/tmp/x");
+        let v = status_input(&ctx, "m", "", None);
+        assert!(v.get("session_name").is_none());
     }
 }

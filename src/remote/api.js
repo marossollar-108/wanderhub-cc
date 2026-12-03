@@ -30,6 +30,12 @@ export const getFolders = (q) =>
   fetch(`/api/folders?q=${encodeURIComponent(q || '')}`, opts('GET')).then(json);
 export const createTab = (kind, folder, label) => fetch('/api/tabs', opts('POST', { kind, folder, label })).then(json);
 export const startTab = (tabId) => fetch(`/api/tabs/${encodeURIComponent(tabId)}/start`, opts('POST', {})).then(json);
+// chat: história z prepisu + živý kanál (WebSocket) na udalosti a vstup
+export const getChatHistory = (tabId) =>
+  fetch(`/api/tabs/${encodeURIComponent(tabId)}/chat/history`, opts('GET')).then(json);
+export const chatWsPath = (chatId) => `/api/chats/${encodeURIComponent(chatId)}`;
+// fotka z telefónu → appka ju uloží do <profil>/paste/ a vráti cestu pre session
+export const uploadPhoto = (mime, data, name) => fetch('/api/upload', opts('POST', { mime, data, name })).then(json);
 
 export const pairCreate = () => fetch('/api/pair', opts('POST', {})).then(json);
 export const pairPoll = (requestId) => fetch(`/api/pair/${encodeURIComponent(requestId)}`, opts('GET')).then(json);

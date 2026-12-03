@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { chatSpawn, chatWrite, chatKill, chatHistory, onChatExit, clipboardHasImage, clipboardSaveImage, clipboardWriteText } from '../../api.js';
+import { chatSpawn, chatWrite, chatKill, chatHistory, chatStatusline, onChatExit, clipboardHasImage, clipboardSaveImage, clipboardWriteText } from '../../api.js';
 import Markdown from './Markdown.jsx';
 import { showToast } from './toast.js';
 import { setTabTitle, forgetTab } from './activity.js';
+import { ansiSegments } from './ansi.js';
+import { chatThemeVars, sessionColorHex } from '../../terminal/themes.js';
 import {
   initialChat,
   reduceEvent,
@@ -16,6 +18,8 @@ import {
   toolSummary,
 } from './chatModel.js';
 
+const STATUS_EVERY_MS = 5000; // rovnaké tempo ako statusline v termináli (refreshInterval 5)
+
 /**
  * Chatový pohľad tabu (prototyp): Claude Code beží ako `claude -p` so stream-json a odpovede
  * sa vykresľujú ako bubliny, karty nástrojov a diffy. Ten istý tab sa dá prepnúť späť na
@@ -27,6 +31,7 @@ export default function ChatView({
   shown,
   focused = shown,
   pane = null,
+  theme = null,
   onActivate,
   restoreSessions,
   forceResume = false,
@@ -43,6 +48,13 @@ export default function ChatView({
   const [chat, setChat] = useState(initialChat);
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState([]); // cesty k vloženým obrázkom
+  const [statusText, setStatusText] = useState(null); // výstup statusline (ANSI) do pátičky
+  const [chatIdNow, setChatIdNow] = useState(null); // bežiaca chat session (pátička ju potrebuje)
+  // téma terminálu tabu platí aj pre chat (pozadie, text, plochy, akcent)
+  const themeVars = theme ? chatThemeVars(theme) : null;
+  const themeClass = theme ? (theme.appearance === 'light' ? ' chat-light' : ' chat-dark') : '';
+  const lightTheme = theme ? theme.appearance === 'light' : document.documentElement.dataset.theme === 'light';
+  const sessionTint = sessionColorHex(theme, chat.meta.sessionColor);
 
   const tabRef = useRef(tab);
   tabRef.current = tab;
@@ -115,6 +127,7 @@ export default function ChatView({
         return;
       }
       chatIdRef.current = res.chatId;
+      setChatIdNow(res.chatId);
       historyLoadedRef.current = true;
       if (res.sessionId && res.sessionId !== sessionIdRef.current) {
         sessionIdRef.current = res.sessionId;
@@ -177,6 +190,34 @@ export default function ChatView({
     if (!workedRef.current) return;
     setTabTitle(tab.id, chat.busy ? '◐ Claude' : '✳ Claude');
   }, [chat.busy, tab.id]);
+
+  // Pátička: appka spustí statusline príkaz z nastavení a vykreslí jeho výstup —
+  // v termináli ho kreslí Claude Code, chat ho nemá od koho dostať.
+  useEffect(() => {
+    if (!shown || phase !== 'running' || !chatIdNow) return undefined;
+    let alive = true;
+    let pending = false;
+    const tick = () => {
+      if (pending) return;
+      pending = true;
+      // názov session z Claude Code; kým ho nemá, aspoň názov tabu
+      const title = chat.meta.title || tab.label || '';
+      chatStatusline(chatIdNow, chat.meta.model || '', title, lightTheme ? 'light' : 'dark')
+        .then((text) => {
+          if (alive && text) setStatusText(text);
+        })
+        .catch(() => {})
+        .finally(() => {
+          pending = false;
+        });
+    };
+    tick();
+    const timer = setInterval(tick, STATUS_EVERY_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [shown, phase, chatIdNow, chat.meta.model, chat.meta.title, chat.busy, tab.label, lightTheme]);
 
   // Rolovanie: nové správy ťahajú dole, len keď je používateľ dole
   const onScroll = () => {
@@ -298,8 +339,8 @@ export default function ChatView({
     <div
       className={`claude-term-wrap chat-wrap${shown ? '' : ' hidden'}${pane ? ' pane' : ''}${pane?.index === 0 ? ' first' : ''}${
         pane && focused ? ' focused' : ''
-      }`}
-      style={pane ? { left: `${(pane.index * 100) / pane.count}%`, width: `${100 / pane.count}%` } : undefined}
+      }${themeClass}`}
+      style={{ ...(pane ? { left: `${(pane.index * 100) / pane.count}%`, width: `${100 / pane.count}%` } : null), ...themeVars }}
       onPointerDownCapture={() => pane && !focused && onActivate?.(tab.id)}
     >
       <div className="chat-head">
@@ -373,6 +414,8 @@ export default function ChatView({
         </div>
       </div>
 
+      <ChatStatus text={statusText} permissionMode={chat.meta.permissionMode} tint={sessionTint} />
+
       {(failed || ended) && (
         <div className="claude-overlay">
           <div className="claude-overlay-card">
@@ -395,6 +438,46 @@ export default function ChatView({
 }
 
 // --- položky ---
+
+/** Pátička pod vstupným poľom: výstup statusline (ANSI) + stav povolení ako v termináli. */
+function ChatStatus({ text, permissionMode, tint }) {
+  const lines = String(text || '')
+    .split('\n')
+    .filter((line) => line.length > 0);
+  const bypass = permissionMode === 'bypassPermissions';
+  // riadok s témou: skript kreslí názov len tučne, farbu session (`/color`) doplní appka
+  const plain = (line) => line.replace(/\x1b\[[0-9;]*m/g, '');
+  const themeLine = tint ? lines.findIndex((line) => plain(line).startsWith('téma ')) : -1;
+  if (!lines.length && !bypass) return null;
+  return (
+    <div className="chat-status">
+      {lines.map((line, i) => (
+        <div key={i} className="chat-status-line">
+          {ansiSegments(line).map((seg, j) => {
+            const themed = i === themeLine && seg.bold && !seg.color;
+            return (
+              <span
+                key={j}
+                style={{
+                  color: (themed && tint) || seg.color || undefined,
+                  fontWeight: seg.bold ? 600 : undefined,
+                  opacity: seg.dim ? 0.65 : undefined,
+                }}
+              >
+                {seg.text}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+      {bypass && (
+        <div className="chat-status-perm" title="Session beží s --dangerously-skip-permissions, rovnako ako v termináli.">
+          ▶▶ bypass permissions on
+        </div>
+      )}
+    </div>
+  );
+}
 
 const ChatItem = memo(function ChatItem({ item, onLink }) {
   if (item.kind === 'user') {

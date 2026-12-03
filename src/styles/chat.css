@@ -21,6 +21,23 @@
   --chat-ok: #56d364;
 }
 
+/* chat preberá svetlosť z témy terminálu tabu (nielen z témy appky) */
+:root .chat-wrap.chat-light {
+  --chat-add: rgba(46, 160, 67, 0.16);
+  --chat-add-text: #1a7f37;
+  --chat-del: rgba(248, 81, 73, 0.14);
+  --chat-del-text: #cf222e;
+  --chat-ok: #1a7f37;
+}
+
+:root .chat-wrap.chat-dark {
+  --chat-add: rgba(46, 160, 67, 0.22);
+  --chat-add-text: #7ee2a0;
+  --chat-del: rgba(248, 81, 73, 0.2);
+  --chat-del-text: #ff9a94;
+  --chat-ok: #56d364;
+}
+
 .chat-wrap.hidden {
   display: none;
 }
@@ -685,4 +702,27 @@
   background: var(--text);
   color: var(--bg);
   font-size: 11px;
+}
+
+/* --- pátička: statusline ako v termináli (model · kontext · zostatok…) --- */
+.chat-status {
+  flex: none;
+  padding: 6px 14px 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.chat-status-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chat-status-perm {
+  margin-top: 2px;
+  color: var(--danger);
+  font-weight: 600;
 }

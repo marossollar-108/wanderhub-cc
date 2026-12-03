@@ -1,0 +1,262 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import * as api from './api.js';
+import Markdown from '../components/claude/Markdown.jsx';
+import {
+  initialChat,
+  reduceEvent,
+  loadHistory,
+  addUserMessage,
+  addNotice,
+  visibleBlocks,
+  toolSummary,
+} from '../components/claude/chatModel.js';
+
+/**
+ * Chatová obrazovka telefónu — to isté, čo chat na desktope: história z prepisu
+ * (`/api/tabs/:id/chat/history`) a živé stream-json udalosti cez `WS /api/chats/:id`.
+ * Pripojiť sa dá len k bežiacemu chatu; spustenie z telefónu zatiaľ nie je.
+ */
+export default function ChatScreen({ tab, onBack }) {
+  const [chat, setChat] = useState(initialChat);
+  const [status, setStatus] = useState(tab.chatId ? 'connecting' : 'stopped'); // connecting | live | closed | stopped
+  const [error, setError] = useState(null);
+  const [text, setText] = useState('');
+  const wsRef = useRef(null);
+  const listRef = useRef(null);
+  const stickRef = useRef(true);
+  const pendingRef = useRef([]);
+  const rafRef = useRef(0);
+
+  // udalosti chodia po desiatkach za sekundu → spracuj ich raz za snímku
+  const queue = useCallback((ev) => {
+    pendingRef.current.push(ev);
+    if (rafRef.current) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      const batch = pendingRef.current;
+      pendingRef.current = [];
+      setChat((s) => batch.reduce((st, e) => reduceEvent(st, e), s));
+    });
+  }, []);
+
+  // história — aj keď chat práve nebeží (z prepisu session)
+  useEffect(() => {
+    let alive = true;
+    api
+      .getChatHistory(tab.id)
+      .then((r) => {
+        if (!alive) return;
+        const events = Array.isArray(r?.events) ? r.events : [];
+        if (events.length) setChat((s) => (s.items.length ? s : loadHistory(s, events)));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [tab.id]);
+
+  // živé udalosti z bežiaceho chatu
+  useEffect(() => {
+    if (!tab.chatId) return undefined;
+    let alive = true;
+    const ws = new WebSocket(api.wsUrl(api.chatWsPath(tab.chatId)));
+    wsRef.current = ws;
+    ws.onopen = () => {
+      if (alive) setStatus('live');
+    };
+    ws.onmessage = (e) => {
+      if (!alive) return;
+      try {
+        const ev = JSON.parse(e.data);
+        if (ev && ev.type === 'error') setError(String(ev.text || 'Chyba'));
+        else queue(ev);
+      } catch {
+        // rámec, ktorý nie je JSON — ignoruj
+      }
+    };
+    ws.onclose = () => {
+      if (alive) setStatus('closed');
+    };
+    ws.onerror = () => {
+      if (alive) setError('Spojenie sa prerušilo.');
+    };
+    return () => {
+      alive = false;
+      wsRef.current = null;
+      try {
+        ws.close();
+      } catch {
+        // už zavreté
+      }
+    };
+  }, [tab.chatId, queue]);
+
+  // rolovanie: nové správy ťahajú dole, len keď je používateľ dole
+  const onScroll = () => {
+    const el = listRef.current;
+    if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  }, [chat.items]);
+
+  const canSend = status === 'live';
+  const send = () => {
+    const raw = text.trim();
+    if (!raw || !canSend || !wsRef.current) return;
+    wsRef.current.send(JSON.stringify({ type: 'user', text: raw }));
+    setChat((s) => addUserMessage(s, raw));
+    stickRef.current = true;
+    setText('');
+  };
+  const interrupt = () => {
+    if (wsRef.current) wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
+    setChat((s) => addNotice(s, 'Prerušené'));
+  };
+
+  return (
+    <div className="rm-chat">
+      <header className="rm-term-head">
+        <button type="button" className="rm-icon-btn" onClick={() => onBack()} aria-label="Späť">
+          ‹
+        </button>
+        <span className="rm-term-title">{tab.label}</span>
+        <span className={`rm-act ${status === 'live' ? (chat.busy ? 'working' : 'idle') : 'stopped'}`} aria-hidden="true" />
+        <span className="rm-chat-kind">chat</span>
+      </header>
+
+      {status !== 'live' && (
+        <div className="rm-term-note">
+          {status === 'connecting' && 'Pripájam…'}
+          {status === 'stopped' && 'Chat nebeží — otvor ho na Macu v tomto tabe.'}
+          {status === 'closed' && 'Chat skončil alebo sa odpojil.'}
+          {error && <span className="rm-error">{error}</span>}
+        </div>
+      )}
+
+      <div className="rm-chat-list" ref={listRef} onScroll={onScroll}>
+        {chat.items.length === 0 && status === 'live' && (
+          <div className="rm-chat-empty">Napíš Claudovi správu…</div>
+        )}
+        {chat.items.map((it) => (
+          <ChatItem key={it.key} item={it} />
+        ))}
+        {chat.busy && !chat.liveKey && (
+          <div className="rm-chat-typing">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
+      </div>
+
+      <div className="rm-chat-input">
+        <textarea
+          rows={1}
+          className="rm-chat-textarea"
+          value={text}
+          placeholder={canSend ? 'Napíš správu…' : 'Chat nebeží'}
+          disabled={!canSend}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        {chat.busy ? (
+          <button type="button" className="rm-btn primary stop" onClick={interrupt} title="Prerušiť">
+            ■
+          </button>
+        ) : (
+          <button type="button" className="rm-btn primary" onClick={send} disabled={!canSend || !text.trim()}>
+            ↑
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// --- položky ---
+
+/** Odkaz z odpovede otvorí prehliadač, nie appku. */
+const openLink = (href) => {
+  try {
+    window.open(href, '_blank', 'noopener');
+  } catch {
+    // prehliadač to zablokoval
+  }
+};
+
+function ChatItem({ item }) {
+  if (item.kind === 'user') {    return (
+      <div className="rm-chat-msg user">
+        <div className="rm-chat-bubble">{item.text}</div>
+      </div>
+    );
+  }
+  if (item.kind === 'notice') {
+    return <div className={`rm-chat-notice ${item.tone || ''}`}>{item.text}</div>;
+  }
+  if (item.kind === 'result') {
+    const secs = item.durationMs != null ? ` · ${Math.round(item.durationMs / 100) / 10} s` : '';
+    return (
+      <div className={`rm-chat-result${item.isError ? ' error' : ''}`}>
+        {item.isError ? `✕ ${item.text || 'Chyba'}` : '✓ Hotovo'}
+        {secs}
+      </div>
+    );
+  }
+  const blocks = visibleBlocks(item);
+  if (!blocks.length) return null;
+  return (
+    <div className="rm-chat-msg assistant">
+      {blocks.map((b, i) => {
+        if (b.type === 'text') {
+          return b.text.trim() ? (
+            <Markdown key={i} text={b.text} onLink={openLink} CodeBlock={CodeBlock} />
+          ) : null;
+        }
+        if (b.type === 'thinking') {
+          return b.text.trim() ? (
+            <details key={i} className="rm-chat-thinking">
+              <summary>Premýšľanie{b.live ? '…' : ''}</summary>
+              <div>{b.text}</div>
+            </details>
+          ) : null;
+        }
+        return <ToolRow key={b.id || i} block={b} />;
+      })}
+    </div>
+  );
+}
+
+function ToolRow({ block }) {
+  const { name, input = {}, result, live } = block;
+  const out = result?.text || '';
+  const clipped = out.length > 4000 ? `${out.slice(0, 4000)}\n…` : out;
+  return (
+    <details className={`rm-chat-tool${result?.isError ? ' error' : ''}`}>
+      <summary>
+        <span className="rm-chat-tool-name">{name}</span>
+        <span className="rm-chat-tool-sum">{toolSummary(name, input)}</span>
+        {!result && live && <span className="rm-muted small">…</span>}
+        {result?.isError && <span className="rm-chat-tool-err">✕</span>}
+      </summary>
+      {name === 'Bash' && input.command && <pre className="rm-chat-pre">$ {input.command}</pre>}
+      {name === 'Read' && input.file_path && <pre className="rm-chat-pre">{input.file_path}</pre>}
+      {clipped && <pre className="rm-chat-pre">{clipped}</pre>}
+    </details>
+  );
+}
+
+function CodeBlock({ text }) {
+  return (
+    <pre className="rm-chat-code">
+      <code>{text}</code>
+    </pre>
+  );
+}

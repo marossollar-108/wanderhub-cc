@@ -597,6 +597,7 @@ export default function ClaudePanel({ isVisible }) {
                 shown={panes.includes(t.id)}
                 focused={t.id === activeId}
                 pane={panes.length > 1 ? { index: panes.indexOf(t.id), count: panes.length } : null}
+                theme={resolveTabTheme({ terminalThemes: customThemes, settings }, t)}
                 onActivate={select}
                 restoreSessions={settings.restoreSessions}
                 forceResume={switchedRef.current.has(t.id)}

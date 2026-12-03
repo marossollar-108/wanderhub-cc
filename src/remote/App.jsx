@@ -3,6 +3,7 @@ import * as api from './api.js';
 import PairScreen from './PairScreen.jsx';
 import SessionsScreen from './SessionsScreen.jsx';
 import TerminalScreen from './TerminalScreen.jsx';
+import ChatScreen from './ChatScreen.jsx';
 
 /**
  * Mobilná PWA: spárovanie → zoznam sessionov → terminál.
@@ -13,6 +14,7 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [data, setData] = useState(null);
   const [term, setTerm] = useState(null); // tab otvorený v termináli
+  const [chatTab, setChatTab] = useState(null); // tab otvorený ako chat
   const [offline, setOffline] = useState(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
@@ -87,6 +89,19 @@ export default function App() {
     );
   }
 
+  if (chatTab) {
+    return (
+      <ChatScreen
+        data={data}
+        tab={chatTab}
+        onBack={() => {
+          setChatTab(null);
+          load();
+        }}
+      />
+    );
+  }
+
   if (term) {
     return (
       <TerminalScreen
@@ -108,7 +123,7 @@ export default function App() {
       me={me}
       data={data}
       onData={setData}
-      onOpen={(tab) => setTerm(tab)}
+      onOpen={(tab) => (tab.view === 'chat' ? setChatTab(tab) : setTerm(tab))}
       onReload={load}
     />
   );

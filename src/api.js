@@ -47,6 +47,9 @@ export const chatWrite = (chatId, message) => invoke('chat_write', { chatId, mes
 export const chatKill = (chatId) => invoke('chat_kill', { chatId });
 /** Správy z prepisu session → [{ type: 'user' | 'assistant', message }] (prázdne, keď neexistuje). */
 export const chatHistory = (sessionId) => invoke('chat_history', { sessionId });
+// pátička chatu: výstup statusline príkazu (ANSI) alebo null
+export const chatStatusline = (chatId, model, title, theme) =>
+  invoke('chat_statusline', { chatId, model, title, theme });
 
 // --- vstavaný prehliadač (Linux) ---
 /** Vytvorí webview; `x, y, w, h` sú CSS px relatívne k obsahovej ploche okna. */
