@@ -16,3 +16,4 @@ npm-debug.log*
 .idea
 .DS_Store
 *.local
+dist-macos/
