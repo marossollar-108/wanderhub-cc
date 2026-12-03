@@ -95,6 +95,8 @@ export const remotePairReject = (requestId) => invoke('remote_pair_reject', { re
 export const remoteDeviceRevoke = (deviceId) => invoke('remote_device_revoke', { deviceId });
 export const remoteTabReady = (tabId, ptyId) => invoke('remote_tab_ready', { tabId, ptyId });
 export const remoteSizeOwner = (tabId, owner) => invoke('remote_size_owner', { tabId, owner: owner || 'desktop' });
+// tajomstvo pre externý proxy: 'get' | 'generate' | 'clear'
+export const remoteProxySecret = (action) => invoke('remote_proxy_secret', { action });
 
 // --- appka ---
 export const appOpen = (path) => invoke('app_open', { path });

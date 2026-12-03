@@ -648,6 +648,13 @@ Limity: max. 10 neúspešných požiadaviek / min na IP → 60 s blok; max. 3 č
 o spárovanie naraz. Všetko podstatné ide do `<profil>/remote.log` (pripojenie, spárovanie,
 odvolanie, otvorenie/založenie tabu – nikdy obsah terminálu), rotácia pri 1 MB.
 
+**Externý proxy (mimo Tailscale):** `settings.remote.externalHosts` + tajomstvo
+v `.secure.json` (`remote_proxy_secret`). Nginx na inom serveri vystaví doménu, proxuje na
+tunel a pridá hlavičku `x-whcc-proxy: <tajomstvo>`; `guard` prijme Host z `externalHosts`
+len s platnou hlavičkou (inak 403, bez tajomstva sa cesta neaktivuje). Párovanie zariadení
+a cookie ostávajú; Tailscale identita sa v tomto režime nahradzuje. Tajomstvo sa generuje
+v Nastavenia → Remote (get/generate/clear).
+
 ### Vždy dostupné („nestihla som zapnúť“)
 
 - `settings.remote.enabled` je default `true`; server štartuje s appkou.

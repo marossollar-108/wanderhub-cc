@@ -60,6 +60,23 @@ pub fn origin_ok(state: &AppState, headers: &HeaderMap) -> bool {
     state.remote.tailscale_cached().dns_name.is_none() && origin.eq_ignore_ascii_case(&format!("http://{host}"))
 }
 
+/// Externý proxy: Host z nastavení + tajná hlavička `x-whcc-proxy` (Tailscale identitu nahrádza).
+/// Secret aj zoznam Hostov sa čítajú len keď hlavička existuje — bežné tailscale cesty nič nečítajú.
+pub fn external_ok(state: &AppState, headers: &HeaderMap) -> bool {
+    // bez hlavičky (bežná tailscale cesta) nič nečítame
+    let Some(got) = header(headers, "x-whcc-proxy") else { return false };
+    let host = header(headers, "host").unwrap_or_default();
+    let secret = crate::secure::proxy_secret(state);
+    let settings = crate::remote::RemoteSettings::from_state(&crate::state::load_state_file(&state.state_path()));
+    external_matches(host, Some(got), &settings.external_hosts, secret.as_deref())
+}
+
+/// Host z externého proxy + tajná hlavička; bez tajomstva sa externá cesta nikdy neaktivuje.
+fn external_matches(host: &str, got: Option<&str>, hosts: &[String], secret: Option<&str>) -> bool {
+    let Some(secret) = secret.filter(|s| !s.is_empty()) else { return false };
+    got == Some(secret) && hosts.iter().any(|h| h.trim().eq_ignore_ascii_case(host))
+}
+
 /// Middleware pre všetky cesty: identita, povolený login, Host, limit neúspešných pokusov.
 pub async fn guard(State(app): State<AppHandle>, req: Request, next: Next) -> Response {
     let state = app.state::<AppState>();
@@ -69,18 +86,22 @@ pub async fn guard(State(app): State<AppHandle>, req: Request, next: Next) -> Re
     if remote.is_blocked(&ip) {
         return forbidden();
     }
-    let Some(login) = login(&headers) else {
-        remote.register_failure(&ip);
-        return forbidden();
-    };
-    let (settings, self_login) = remote::allowed(&state);
-    if !settings.allows(&login, self_login.as_deref()) {
-        remote.register_failure(&ip);
-        return forbidden();
-    }
-    if !host_ok(&state, &headers) {
-        remote.register_failure(&ip);
-        return forbidden();
+    // externý proxy (za nginx s tajnou hlavičkou) — identitu nahrádza tajomstvo
+    let external = external_ok(&state, &headers);
+    if !external {
+        let Some(login) = login(&headers) else {
+            remote.register_failure(&ip);
+            return forbidden();
+        };
+        let (settings, self_login) = remote::allowed(&state);
+        if !settings.allows(&login, self_login.as_deref()) {
+            remote.register_failure(&ip);
+            return forbidden();
+        }
+        if !host_ok(&state, &headers) {
+            remote.register_failure(&ip);
+            return forbidden();
+        }
     }
     // platnosť cookie sa posúva pri každom úspešnom použití schváleného zariadenia
     let token = crate::remote::pair::token_from_headers(&headers);
@@ -105,6 +126,17 @@ pub async fn guard(State(app): State<AppHandle>, req: Request, next: Next) -> Re
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
+
+    #[test]
+    fn externy_proxy_drzi_host_a_tajomstvo() {
+        let hosts = vec!["wanderhub.sollarmed.sk".to_string()];
+        assert!(external_matches("wanderhub.sollarmed.sk", Some("s3"), &hosts, Some("s3")));
+        assert!(external_matches("Wanderhub.Sollarmed.sk", Some("s3"), &hosts, Some("s3")));
+        assert!(!external_matches("wanderhub.sollarmed.sk", Some("zle"), &hosts, Some("s3")));
+        assert!(!external_matches("iny.sk", Some("s3"), &hosts, Some("s3")));
+        assert!(!external_matches("wanderhub.sollarmed.sk", Some(""), &hosts, None));
+        assert!(!external_matches("wanderhub.sollarmed.sk", Some("s3"), &[], Some("s3")));
+    }
 
     #[test]
     fn ip_a_login_z_hlaviciek() {

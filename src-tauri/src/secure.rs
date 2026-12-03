@@ -64,6 +64,9 @@ pub struct SecureFile {
     pub locked_until: u64,
     /// Schválené telefóny pre Remote (šifrované nie sú, token je len hash).
     pub remote_devices: Vec<RemoteDevice>,
+    /// Tajomstvo pre externý proxy (hlavička x-whcc-proxy).
+    #[serde(default)]
+    pub proxy_secret: Option<String>,
 }
 
 fn now_secs() -> u64 {
@@ -210,6 +213,18 @@ pub fn remove_remote_device(app: &AppState, id: &str) -> Result<bool, String> {
         save(app, &f)?;
     }
     Ok(removed)
+}
+
+pub fn proxy_secret(app: &AppState) -> Option<String> {
+    let _g = app.secure_lock.lock().unwrap();
+    load(app).proxy_secret.filter(|s| !s.is_empty())
+}
+
+pub fn set_proxy_secret(app: &AppState, secret: Option<String>) -> Result<(), String> {
+    let _g = app.secure_lock.lock().unwrap();
+    let mut f = load(app);
+    f.proxy_secret = secret.filter(|s| !s.is_empty());
+    save(app, &f)
 }
 
 pub fn find_remote_device(app: &AppState, token_hash: &str) -> Option<RemoteDevice> {
@@ -402,7 +417,7 @@ mod tests {
 
     #[test]
     fn serializacia_camel_case() {
-        let f = SecureFile { pin_hash: Some("x".into()), account_mode: Some("main".into()), failed_attempts: 2, locked_until: 5, remote_devices: vec![] };
+        let f = SecureFile { pin_hash: Some("x".into()), account_mode: Some("main".into()), failed_attempts: 2, locked_until: 5, remote_devices: vec![], proxy_secret: None };
         let v = serde_json::to_value(&f).unwrap();
         assert_eq!(v["pinHash"], "x");
         assert_eq!(v["failedAttempts"], 2);

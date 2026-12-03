@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { clipboardWriteText, remoteDeviceRevoke, remoteRefreshTailscale, remoteSetEnabled, remoteStatus } from '../../api.js';
+import { clipboardWriteText, remoteDeviceRevoke, remoteProxySecret, remoteRefreshTailscale, remoteSetEnabled, remoteStatus } from '../../api.js';
 import { useAppState } from '../../store.js';
 import Toggle from './Toggle.jsx';
 import { setRemoteSetting } from './stateActions.js';
@@ -28,6 +28,10 @@ export default function RemoteSection() {
   const [status, setStatus] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [login, setLogin] = useState('');
+  const [secret, setSecret] = useState(null);
+  useEffect(() => {
+    remoteProxySecret('get').then(setSecret).catch(() => {});
+  }, []);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -74,6 +78,40 @@ export default function RemoteSection() {
     setLogin('');
   };
   const removeLogin = (value) => setRemoteSetting('allowedLogins', logins.filter((l) => l !== value));
+
+  // externý proxy: zoznam Hostov a tajomstvo do hlavičky x-whcc-proxy
+  const setHosts = (text) =>
+    setRemoteSetting(
+      'externalHosts',
+      text
+        .split(/[\n,]+/)
+        .map((h) => h.trim())
+        .filter(Boolean),
+    );
+  const genSecret = async () => {
+    try {
+      setSecret(await remoteProxySecret('generate'));
+      showToast('Tajomstvo vygenerované — vlož ho do nginx hlavičky x-whcc-proxy', 6000);
+    } catch (e) {
+      showToast(`Generovanie zlyhalo: ${e}`, 6000);
+    }
+  };
+  const clearSecret = async () => {
+    try {
+      setSecret(await remoteProxySecret('clear'));
+      showToast('Tajomstvo zmazané — externý prístup je vypnutý');
+    } catch (e) {
+      showToast(`Zmazanie zlyhalo: ${e}`, 6000);
+    }
+  };
+  const copySecret = async () => {
+    try {
+      await clipboardWriteText(secret || '');
+      showToast('Tajomstvo skopírované');
+    } catch (e) {
+      showToast(`Kopírovanie zlyhalo: ${e}`, 6000);
+    }
+  };
 
   const revoke = async (device) => {
     setBusy(true);
@@ -236,6 +274,37 @@ export default function RemoteSection() {
             </button>
           </div>
         </label>
+      </div>
+
+      <div className="st-card">
+        <span className="st-field-label">Externá URL (proxy)</span>
+        <p className="st-hint">
+          Prístup mimo Tailscale: nginx vystaví verejnú doménu, proxuje na tunel a pridá
+          hlavičku <code>x-whcc-proxy</code> s tajomstvom. Párovanie zariadení ostáva.
+        </p>
+        <textarea
+          className="st-input"
+          rows={2}
+          value={(remote.externalHosts || []).join('\n')}
+          placeholder="wanderhub.sollarmed.sk"
+          onChange={(e) => setHosts(e.target.value)}
+        />
+        <div className="st-inline">
+          <button type="button" className="st-btn small" onClick={genSecret}>
+            {secret ? 'Nové tajomstvo' : 'Vygenerovať tajomstvo'}
+          </button>
+          {secret && (
+            <>
+              <code>{secret.slice(0, 8)}…</code>
+              <button type="button" className="st-btn small" onClick={copySecret}>
+                Kopírovať
+              </button>
+              <button type="button" className="st-btn small danger" onClick={clearSecret}>
+                Zmazať
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="st-card">

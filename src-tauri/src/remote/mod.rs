@@ -53,11 +53,14 @@ pub struct RemoteSettings {
     pub prevent_sleep: bool,
     /// Povolené loginy tailnetu; prázdne = login tohto Macu.
     pub allowed_logins: Vec<String>,
+    /// Externé Hosty pre proxy (napr. wanderhub.sollarmed.sk); prázdne = vypnuté.
+    #[serde(default)]
+    pub external_hosts: Vec<String>,
 }
 
 impl Default for RemoteSettings {
     fn default() -> Self {
-        Self { enabled: true, port: None, launch_at_login: true, prevent_sleep: true, allowed_logins: Vec::new() }
+        Self { enabled: true, port: None, launch_at_login: true, prevent_sleep: true, allowed_logins: Vec::new(), external_hosts: Vec::new() }
     }
 }
 
@@ -485,6 +488,24 @@ fn watch(app: &AppHandle) {
 }
 
 /// Podľa výsledku `serve_on` nastaví stav a zrozumiteľnú chybu pre Nastavenia.
+/// Tajomstvo pre externý proxy: get / generate / clear (uložené v `.secure.json`).
+#[tauri::command]
+pub fn remote_proxy_secret(app: tauri::State<'_, AppState>, action: String) -> Result<Option<String>, String> {
+    match action.as_str() {
+        "get" => Ok(crate::secure::proxy_secret(&app)),
+        "generate" => {
+            let secret = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+            crate::secure::set_proxy_secret(&app, Some(secret.clone()))?;
+            Ok(Some(secret))
+        }
+        "clear" => {
+            crate::secure::set_proxy_secret(&app, None)?;
+            Ok(None)
+        }
+        _ => Err("Neznáma akcia.".into()),
+    }
+}
+
 fn apply_serve(remote: &RemoteState, result: Result<(), tailscale::ServeError>) {
     let mut inner = remote.inner.lock().unwrap();
     match result {

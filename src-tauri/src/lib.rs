@@ -261,6 +261,7 @@ pub fn run() {
             browser::browser_suspend,
             browser::browser_state,
             remote::remote_status,
+            remote::remote_proxy_secret,
             remote::remote_refresh_tailscale,
             remote::remote_set_enabled,
             remote::remote_pair_approve,
