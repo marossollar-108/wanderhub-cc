@@ -26,6 +26,8 @@ export default function ChatScreen({ tab, onBack }) {
   const stickRef = useRef(true);
   const pendingRef = useRef([]);
   const rafRef = useRef(0);
+  const historyRef = useRef(false); // história už aplikovaná
+  const bufferedRef = useRef([]); // udalosti, ktoré prišli skôr než história
 
   // udalosti chodia po desiatkach za sekundu → spracuj ich raz za snímku
   const queue = useCallback((ev) => {
@@ -39,7 +41,13 @@ export default function ChatScreen({ tab, onBack }) {
     });
   }, []);
 
-  // história — aj keď chat práve nebeží (z prepisu session)
+  // pri odmountovaní zruš naplánovanú snímku
+  useEffect(() => () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  // história — aj keď chat práve nebeží (z prepisu session). Udalosti, ktoré prišli
+  // počas načítavania, sa buffrujú a aplikujú až za históriou, inak by sa história zahodila.
   useEffect(() => {
     let alive = true;
     api
@@ -47,9 +55,18 @@ export default function ChatScreen({ tab, onBack }) {
       .then((r) => {
         if (!alive) return;
         const events = Array.isArray(r?.events) ? r.events : [];
-        if (events.length) setChat((s) => (s.items.length ? s : loadHistory(s, events)));
+        const buffered = bufferedRef.current;
+        bufferedRef.current = [];
+        setChat((s) => buffered.reduce((st, e) => reduceEvent(st, e), events.length ? loadHistory(s, events) : s));
+        historyRef.current = true;
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!alive) return;
+        const buffered = bufferedRef.current;
+        bufferedRef.current = [];
+        if (buffered.length) setChat((s) => buffered.reduce((st, e) => reduceEvent(st, e), s));
+        historyRef.current = true;
+      });
     return () => {
       alive = false;
     };
@@ -69,6 +86,7 @@ export default function ChatScreen({ tab, onBack }) {
       try {
         const ev = JSON.parse(e.data);
         if (ev && ev.type === 'error') setError(String(ev.text || 'Chyba'));
+        else if (!historyRef.current) bufferedRef.current.push(ev);
         else queue(ev);
       } catch {
         // rámec, ktorý nie je JSON — ignoruj
@@ -105,13 +123,22 @@ export default function ChatScreen({ tab, onBack }) {
   const send = () => {
     const raw = text.trim();
     if (!raw || !canSend || !wsRef.current) return;
-    wsRef.current.send(JSON.stringify({ type: 'user', text: raw }));
+    try {
+      wsRef.current.send(JSON.stringify({ type: 'user', text: raw }));
+    } catch {
+      setError('Spojenie sa prerušilo.');
+      return;
+    }
     setChat((s) => addUserMessage(s, raw));
     stickRef.current = true;
     setText('');
   };
   const interrupt = () => {
-    if (wsRef.current) wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
+    try {
+      wsRef.current?.send(JSON.stringify({ type: 'interrupt' }));
+    } catch {
+      // socket sa práve zavrel
+    }
     setChat((s) => addNotice(s, 'Prerušené'));
   };
 

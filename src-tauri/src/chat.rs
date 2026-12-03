@@ -20,7 +20,7 @@ use crate::state::AppState;
 const HISTORY_LIMIT: usize = 400;
 
 pub struct ChatHandle {
-    stdin: ChildStdin,
+    stdin: Arc<Mutex<ChildStdin>>,
     child: Arc<Mutex<Child>>,
     /// Pátička chatu: prostredie, priečinok a id session z jej spustenia.
     status: StatusCtx,
@@ -119,7 +119,7 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_event: Channel<Value>) -> Re
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Nepodarilo sa spustiť claude: {e}"))?;
-    let stdin = child.stdin.take().ok_or("Zápis do session zlyhal.")?;
+    let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("Zápis do session zlyhal.")?));
     let stdout = child.stdout.take().ok_or("Čítanie zo session zlyhalo.")?;
     let stderr = child.stderr.take().ok_or("Čítanie zo session zlyhalo.")?;
     let chat_id = uuid::Uuid::new_v4().to_string();
@@ -198,14 +198,15 @@ pub fn write_line(app: &AppState, chat_id: &str, message: &Value) -> Result<(), 
     if !message.is_object() {
         return Err("Neplatná správa.".into());
     }
-    let mut map = app.chats.lock().unwrap();
-    let h = map.get_mut(chat_id).ok_or("Session už neexistuje.")?;
+    // rúru držíme mimo zámku mapy — pomalý zápis nesmie blokovať ostatné taby a remote
+    let stdin = {
+        let map = app.chats.lock().unwrap();
+        map.get(chat_id).ok_or("Session už neexistuje.")?.stdin.clone()
+    };
     let mut line = message.to_string();
     line.push('\n');
-    h.stdin
-        .write_all(line.as_bytes())
-        .and_then(|_| h.stdin.flush())
-        .map_err(|e| format!("Zápis do session zlyhal: {e}"))
+    let mut s = stdin.lock().unwrap();
+    s.write_all(line.as_bytes()).and_then(|_| s.flush()).map_err(|e| format!("Zápis do session zlyhal: {e}"))
 }
 
 #[tauri::command]
@@ -377,6 +378,8 @@ fn status_input(ctx: &StatusCtx, model: &str, title: &str, window: Option<u64>) 
 
 /// Spustí statusline príkaz s JSON na stdin a vráti jeho výstup (ANSI).
 fn run_statusline(command: &str, env: &BTreeMap<String, String>, input: &Value) -> Option<String> {
+    use std::time::{Duration, Instant};
+    const LIMIT: Duration = Duration::from_secs(10);
     let mut child = Command::new("/bin/sh")
         .args(["-c", command])
         .env_clear()
@@ -389,11 +392,34 @@ fn run_statusline(command: &str, env: &BTreeMap<String, String>, input: &Value) 
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(input.to_string().as_bytes());
     } // drop zavrie rúru — inak by skript čakal na koniec vstupu
-    let out = child.wait_with_output().ok()?;
-    if !out.status.success() {
+    // stdout čítame na vlastnom vlákne, aby plná rúra nezablokovala čakanie
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    // zaseknutý skript (sieť, zlý stav) nesmie zamraziť pátičku naveky
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if start.elapsed() > LIMIT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => return None,
+        }
+    };
+    let out = reader.join().ok()?;
+    if !status.success() {
         return None;
     }
-    let text = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
+    let text = String::from_utf8_lossy(&out).trim_end().to_string();
     (!text.trim().is_empty()).then_some(text)
 }
 
@@ -554,6 +580,17 @@ mod tests {
         write(&proj.join(".claude/settings.local.json"), r#"{"statusLine":"local cmd"}"#);
         assert_eq!(statusline_command(&dir, &proj), Some("local cmd".into()));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn statusline_vrati_vystup_alebo_nic() {
+        let mut env = BTreeMap::new();
+        env.insert("PATH".to_string(), "/usr/bin:/bin".to_string());
+        let input = serde_json::json!({"a": 1});
+        assert_eq!(run_statusline("printf ok", &env, &input), Some("ok".into()));
+        assert_eq!(run_statusline("cat", &env, &input), Some(input.to_string()));
+        assert_eq!(run_statusline("exit 3", &env, &input), None);
+        assert_eq!(run_statusline("printf ''", &env, &input), None);
     }
 
     #[test]
