@@ -107,6 +107,26 @@ export default function TabBar({ tabs, groups, activeId, runtime, actions, theme
             onClick: () => actions.setTabTheme(tab.id, th.id),
           }),
         );
+        // chat môže mať vlastnú tému — inak dedí tému okna
+        if (canChat(tab)) {
+          items.push(
+            { type: 'sep' },
+            { type: 'title', label: 'Téma chatu' },
+            {
+              label: 'Ako okno',
+              checked: !tab.chatThemeId || !themes.some((th) => th.id === tab.chatThemeId),
+              onClick: () => actions.setTabChatTheme(tab.id, null),
+            },
+          );
+          themes.forEach((th) =>
+            items.push({
+              label: th.name,
+              swatch: th.colors.background,
+              checked: tab.chatThemeId === th.id,
+              onClick: () => actions.setTabChatTheme(tab.id, th.id),
+            }),
+          );
+        }
       }
       items.push(
         { type: 'sep' },

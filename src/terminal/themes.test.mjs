@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_THEMES, resolveTabTheme, chatThemeVars, mixHex, sessionColorHex } from './themes.js';
+import { BUILTIN_THEMES, resolveTabTheme, resolveChatTheme, chatThemeVars, mixHex, sessionColorHex } from './themes.js';
 
 const custom = { id: 'my-1', name: 'Moja', builtin: false, appearance: 'dark', colors: { background: '#000' } };
 const state = (global) => ({ terminalThemes: [custom], settings: { terminalThemeId: global } });
@@ -49,4 +49,21 @@ test('farba /color sa berie z ANSI palety témy', () => {
   assert.equal(sessionColorHex(dark, 'blue'), '#93C5FD'); // brightBlue témy
   assert.equal(sessionColorHex(dark, 'neexistuje'), null);
   assert.equal(sessionColorHex(null, 'red'), null);
+});
+
+test('téma chatu: vlastná alebo ako okno', () => {
+  const st = state('wh-light');
+  const dark = BUILTIN_THEMES.find((t) => t.id === 'wh-dark');
+  const light = BUILTIN_THEMES.find((t) => t.id === 'wh-light');
+  const tokyo = BUILTIN_THEMES.find((t) => t.id === 'tokyo-night');
+  // bez chatThemeId dedí tému okna
+  assert.equal(resolveChatTheme(st, { themeId: 'wh-dark' }), dark);
+  // vlastná téma chatu má prednosť
+  assert.equal(resolveChatTheme(st, { themeId: 'wh-dark', chatThemeId: 'wh-light' }), light);
+  // vlastná téma z terminalThemes
+  assert.equal(resolveChatTheme(st, { themeId: 'wh-dark', chatThemeId: 'my-1' }), custom);
+  // bez tém v tabe platí globálna predvolená
+  assert.equal(resolveChatTheme(st, {}), light);
+  // zmazaná téma sa správa ako „Ako okno“, nie ako globálna predvolená
+  assert.equal(resolveChatTheme(st, { themeId: 'tokyo-night', chatThemeId: 'zmazana' }), tokyo);
 });

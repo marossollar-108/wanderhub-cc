@@ -50,7 +50,7 @@ export default function ChatView({
   const [images, setImages] = useState([]); // cesty k vloženým obrázkom
   const [statusText, setStatusText] = useState(null); // výstup statusline (ANSI) do pátičky
   const [chatIdNow, setChatIdNow] = useState(null); // bežiaca chat session (pátička ju potrebuje)
-  // téma terminálu tabu platí aj pre chat (pozadie, text, plochy, akcent)
+  // téma chatu (`chatThemeId`, inak téma okna): pozadie, text, plochy, akcent
   const themeVars = theme ? chatThemeVars(theme) : null;
   const themeClass = theme ? (theme.appearance === 'light' ? ' chat-light' : ' chat-dark') : '';
   const lightTheme = theme ? theme.appearance === 'light' : document.documentElement.dataset.theme === 'light';

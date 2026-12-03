@@ -6,7 +6,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { ptyKill, ptyWrite, remoteSizeOwner, remoteTabReady, onRemoteNewTab, onRemoteOpenTab, onRemoteSize, onRemoteClients } from '../../api.js';
 import { isLinux, matchShortcut, tabShortcutIndex, shortcutLabel } from '../../platform.js';
 import { useAppState, updateState, getState } from '../../store.js';
-import { BUILTIN_THEMES, resolveTabTheme } from '../../terminal/themes.js';
+import { BUILTIN_THEMES, resolveChatTheme, resolveTabTheme } from '../../terminal/themes.js';
 import TabBar, { FontZoom } from './TabBar.jsx';
 import TerminalView from './TerminalView.jsx';
 import ChatView from './ChatView.jsx';
@@ -378,6 +378,8 @@ export default function ClaudePanel({ isVisible }) {
     newBrowser: () => createBrowserTab(),
     renameTab: (id, label) => label.trim() && patchTab(id, { label: label.trim() }),
     setTabColor: (id, color) => patchTab(id, { color }),
+    // téma len pre chatový pohľad (inak platí téma okna)
+    setTabChatTheme: (id, chatThemeId) => patchTab(id, { chatThemeId }),
     setTabTheme: (id, themeId) => {
       const tab = storeTabs.find((t) => t.id === id);
       if (!tab) return; // login tab nie je v store
@@ -597,7 +599,7 @@ export default function ClaudePanel({ isVisible }) {
                 shown={panes.includes(t.id)}
                 focused={t.id === activeId}
                 pane={panes.length > 1 ? { index: panes.indexOf(t.id), count: panes.length } : null}
-                theme={resolveTabTheme({ terminalThemes: customThemes, settings }, t)}
+                theme={resolveChatTheme({ terminalThemes: customThemes, settings }, t)}
                 onActivate={select}
                 restoreSessions={settings.restoreSessions}
                 forceResume={switchedRef.current.has(t.id)}

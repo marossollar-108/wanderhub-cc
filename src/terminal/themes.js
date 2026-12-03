@@ -295,6 +295,15 @@ export function sessionColorHex(theme, name) {
   return (key && theme && theme.colors && theme.colors[key]) || null;
 }
 
+/** Téma chatového pohľadu: `tab.chatThemeId`, inak téma okna tabu. Zmazaná téma
+ * (id už neexistuje) sa správa ako „Ako okno“, nie ako globálna predvolená. */
+export function resolveChatTheme(state, tab) {
+  const id = tab && tab.chatThemeId;
+  const custom = (state && state.terminalThemes) || [];
+  const own = id && (BUILTIN_THEMES.find((t) => t.id === id) || custom.find((t) => t.id === id));
+  return own || resolveTabTheme(state, tab);
+}
+
 /** Možnosti pre `new Terminal(...)`; `fontZoom` sa pripočíta k veľkosti písma (min 9). */
 export function toXtermOptions(theme, fontZoom = 0) {
   const f = theme.font;

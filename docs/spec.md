@@ -292,7 +292,7 @@ aj Cmd+Q — vlastné menu, aby Quit nešiel rovno von).
   templates: [ { id, name, content, mode: "insert" | "send", color } ],
   // kind: chýba = claude, "login", "launcher", "shell" (čistý terminál, bez sessionId)
   // alebo "browser" (vstavaný prehliadač; namiesto sessionId má `browser`)
-  tabs: [ { id, kind?, label, color, folder, groupId, sessionId, themeId?, pinned?, browser?, view? } ],
+  tabs: [ { id, kind?, label, color, folder, groupId, sessionId, themeId?, chatThemeId?, pinned?, browser?, view? } ],
   // view: "chat" = tab sa zobrazuje ako chat (viď Chatový režim), chýba/null = terminál
   // browser: { sheets: [ { id, url, title } ], activeSheetId }   — url "" = nová karta
   folderThemes: { "<folder>": "<themeId>" },  // téma okna, ktorú mal priečinok naposledy
@@ -322,6 +322,9 @@ v `src/terminal/themes.js`. Nastavuje sa pravým klikom na tab → „Téma okna
 (`appearance`) sa posiela do `pty_spawn`, takže Claude Code dostane zladenú tému pri
 ďalšom spustení session — pri bežiacej session to tab oznámi toastom. Nastavenia →
 Vzhľad volajú zoznam „Predvolená téma terminálu“.
+**Téma chatu:** `tab.chatThemeId` (chýba/null = rovnaká ako okno). V ponuke tabu je
+„Téma chatu“ („Ako okno“ + témy) len pri taboch, ktoré vedia chat (`canChat`). Rieši
+`resolveChatTheme(state, tab)`; chat teda môže mať iné farby než terminál v tom istom tabe.
 
 **Téma repa:** `folderThemes` si pamätá poslednú tému okna zvolenú pre priečinok — v dialógu
 nového tabu (pole „Téma okna“, čipy vo farbách témy) alebo pravým klikom na tab z priečinka
@@ -532,10 +535,13 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
   číta z udalosti `local_command_run` (naživo) a z textu príkazu v prepise (po obnovení
   session) a berie farbu z ANSI palety témy. Bez `statusLine` alebo pri chybe
   sa pátička neukáže.
-- **Téma:** chat preberá tému terminálu tabu (`resolveTabTheme`): pozadie a text z nej,
-  plochy a okraje sa dopočítajú zmiešaním, akcent je modrá témy (`themes.js →
-  chatThemeVars`). Svetlosť témy určuje aj paletu pátičky a farbu názvu z `/color`
-  (`sessionColorHex`). Prepnutie témy tabu teda mení aj chat.
+- **Téma:** chat preberá tému tabu (`resolveChatTheme`: `tab.chatThemeId`, inak
+  `tab.themeId`) — pozadie a text z nej, plochy a okraje sa dopočítajú zmiešaním, akcent
+  je modrá témy (`themes.js → chatThemeVars`). Vlastná téma len pre chat sa vyberá
+  pravým klikom na tab → „Téma chatu“; „Ako okno“ ju zruší (platí len na desktope —
+  mobilná PWA má vlastnú paletu). Svetlosť témy určuje aj
+  paletu pátičky a farbu názvu z `/color` (`sessionColorHex`). Prepnutie témy okna teda
+  mení aj chat, ak nemá vlastnú.
 - **Neobsahuje (zatiaľ):** interaktívne obrazovky Claude Code (`/login`, `/config`, výber
   pri `/resume`, menu lomkových príkazov) — na ne je prepnutie na terminál; otázky na
   povolenia (session beží so `--dangerously-skip-permissions` ako terminál); spustenie
