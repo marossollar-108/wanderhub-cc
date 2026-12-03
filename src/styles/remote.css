@@ -915,3 +915,114 @@ button {
   color: var(--danger);
   font-size: 12px;
 }
+
+/* --- široký režim (≥ 900 px): zoznam vľavo, záložky a obsah vpravo ---
+   Na telefóne sa nič nemení — tam ostáva zoznam a celoobrazovkové zobrazenie. */
+.rm-wide {
+  height: 100dvh;
+  display: flex;
+  background: var(--bg);
+}
+.rm-wide-side {
+  flex: none;
+  width: min(380px, 40vw);
+  min-width: 300px;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+.rm-wide-side > .rm-sessions {
+  height: 100%;
+}
+.rm-wide-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rm-wide-main > .rm-chat,
+.rm-wide-main > .rm-term-screen {
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.rm-wide-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+/* lišta tabov v širokom režime — vzhľad ako na desktope */
+.rm-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  scrollbar-width: none;
+}
+.rm-tabs::-webkit-scrollbar {
+  display: none;
+}
+.rm-tabchip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rm-tabchip.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.rm-tabchip-bar {
+  flex: none;
+  width: 3px;
+  align-self: stretch;
+  border-radius: 3px;
+  background: var(--tab, var(--border));
+}
+.rm-tabchip.active .rm-tabchip-bar {
+  background: #fff;
+}
+.rm-tabchip-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rm-tabchip-pin {
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+}
+.rm-tabchip .rm-act {
+  width: 8px;
+  height: 8px;
+}
+.rm-tabgroup {
+  flex: none;
+  align-self: center;
+  padding: 0 8px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}

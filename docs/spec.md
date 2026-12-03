@@ -767,6 +767,9 @@ s addon-fit a addon-unicode11 (bez webgl, na mobile canvas/DOM).
   farebný pruh, label, priečinok, bodka aktivity (rovnaká logika ako `activity.js`),
   „pred 3 min“. Živé cez WS `/api/events`. Ťuk = otvoriť, dlhý ťuk na zastavenú session =
   „Spustiť“. Tlačidlo + Nová (Claude / Terminál, hľadanie priečinka).
+- Široký režim (≥ 900 px — počítač, tablet na šírku): zoznam ostáva vľavo a vpravo
+  pribudne lišta tabov ako na desktope (pripnuté, skupiny, farby, bodky aktivity)
+  s obsahom zvoleného tabu (terminál/chat). Na telefóne sa nič nemení.
 - Obrazovka Chat (chatové taby): bubliny, karty nástrojov, vstup a prerušenie; história
   z prepisu a živé udalosti cez `WS /api/chats/:chatId`. Pripojí sa len k bežiacemu chatu.
   Tlačidlo **＋** pri poli správy: „📷 Odfotiť“ (kamera) / „📎 Vybrať súbor“ (ľubovoľný
