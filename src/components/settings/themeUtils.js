@@ -88,14 +88,8 @@ export function exportThemeJson(theme) {
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const num = (v, fallback, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fallback);
 
-/** Overí JSON z importu. Vráti { theme } s novým id, alebo { error } (slovenská veta). */
-export function parseImportedTheme(text) {
-  let raw;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return { error: 'Toto nie je platný JSON.' };
-  }
+/** Overí jednu tému; `id` je výsledné id. Vráti { theme } alebo { error } (slovenská veta). */
+export function normalizeTheme(raw, id) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { error: 'JSON musí byť objekt témy.' };
   }
@@ -126,7 +120,7 @@ export function parseImportedTheme(text) {
   };
   return {
     theme: {
-      id: newId('custom'),
+      id,
       name,
       builtin: false,
       appearance: raw.appearance,
@@ -136,5 +130,110 @@ export function parseImportedTheme(text) {
       cursorBlink: typeof raw.cursorBlink === 'boolean' ? raw.cursorBlink : true,
       colors,
     },
+  };
+}
+
+/** Overí JSON témy z importu. Vráti { theme } s novým id, alebo { error }. */
+export function parseImportedTheme(text) {
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { error: 'Toto nie je platný JSON.' };
+  }
+  return normalizeTheme(raw, newId('custom'));
+}
+
+export const COLOR_PROFILE_KIND = 'wanderhub-color-profile';
+const BUILTIN_IDS = new Set(BUILTIN_THEMES.map((t) => t.id));
+const APP_THEMES = ['system', 'light', 'dark'];
+
+/** JSON celej farebnej konfigurácie klonu: vlastné témy, predvolená téma, priečinky, appTheme. */
+export function exportColorProfile(state) {
+  const s = state || {};
+  const settings = s.settings || {};
+  const themes = (Array.isArray(s.terminalThemes) ? s.terminalThemes : [])
+    .filter((t) => t && !t.builtin)
+    .map((t) => JSON.parse(JSON.stringify(t)));
+  const ids = new Set(themes.map((t) => t.id));
+  const folderThemes = {};
+  for (const [folder, id] of Object.entries(s.folderThemes || {})) {
+    if (typeof folder === 'string' && typeof id === 'string' && (ids.has(id) || BUILTIN_IDS.has(id))) {
+      folderThemes[folder] = id;
+    }
+  }
+  return JSON.stringify(
+    {
+      kind: COLOR_PROFILE_KIND,
+      version: 1,
+      appTheme: APP_THEMES.includes(settings.appTheme) ? settings.appTheme : 'system',
+      defaultThemeId: typeof settings.terminalThemeId === 'string' ? settings.terminalThemeId : 'wh-dark',
+      themes,
+      folderThemes,
+    },
+    null,
+    2,
+  );
+}
+
+/**
+ * Overí profil farieb z JSONu. Vlastné témy dostanú nové id (ako pri importe jednej
+ * témy) a referencie v `defaultThemeId`/`folderThemes` sa premapujú.
+ * Vráti { themes, defaultThemeId, folderThemes, appTheme } alebo { error }.
+ */
+export function parseColorProfile(text, taken = []) {
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { error: 'Toto nie je platný JSON.' };
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { error: 'JSON musí byť objekt profilu farieb.' };
+  }
+  if (raw.kind !== COLOR_PROFILE_KIND) return { error: 'Toto nie je profil farieb z WanderHUB CC.' };
+  if (typeof raw.version === 'number' && raw.version > 1) {
+    return { error: 'Profil je z novšej verzie appky — najprv aktualizuj appku.' };
+  }
+  if (!Array.isArray(raw.themes)) return { error: 'Profil nemá zoznam tém.' };
+  if (raw.themes.length > 200) return { error: 'Profil má príliš veľa tém.' };
+
+  const usedIds = new Set((Array.isArray(taken) ? taken : []).map((t) => t && t.id).filter(Boolean));
+  const idMap = new Map();
+  const themes = [];
+  for (const item of raw.themes) {
+    const oldId = item && typeof item.id === 'string' ? item.id : '';
+    let id = newId('custom');
+    while (usedIds.has(id)) id = newId('custom');
+    usedIds.add(id);
+    const res = normalizeTheme(item, id);
+    if (res.error) {
+      const name = item && typeof item.name === 'string' && item.name.trim() ? `„${item.name.trim()}“` : 'bez mena';
+      return { error: `Téma ${name}: ${res.error}` };
+    }
+    themes.push(res.theme);
+    if (oldId) idMap.set(oldId, id);
+  }
+
+  const rawDefault = typeof raw.defaultThemeId === 'string' ? raw.defaultThemeId : '';
+  // neplatný default nevracia wh-dark — cieľ by ticho zmenil tému, ktorú si nastavil
+  const defaultThemeId = idMap.get(rawDefault) || (BUILTIN_IDS.has(rawDefault) ? rawDefault : null);
+
+  const folderThemes = {};
+  if (raw.folderThemes && typeof raw.folderThemes === 'object' && !Array.isArray(raw.folderThemes)) {
+    const entries = Object.entries(raw.folderThemes);
+    if (entries.length > 1000) return { error: 'Profil má príliš veľa priečinkov.' };
+    for (const [folder, id] of entries) {
+      if (typeof folder !== 'string' || typeof id !== 'string') continue;
+      const mapped = idMap.get(id) || (BUILTIN_IDS.has(id) ? id : null);
+      if (mapped) folderThemes[folder] = mapped;
+    }
+  }
+
+  return {
+    themes,
+    defaultThemeId,
+    folderThemes,
+    appTheme: APP_THEMES.includes(raw.appTheme) ? raw.appTheme : undefined,
   };
 }
