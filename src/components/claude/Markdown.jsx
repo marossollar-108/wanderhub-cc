@@ -2,10 +2,26 @@
 // bloky kódu, `kód`, **tučné**, *kurzíva*, ~~prečiarknuté~~, odkazy. Žiadne HTML z textu
 // (všetko ide cez React elementy), žiadne externé knižnice.
 import { Fragment } from 'react';
+import { BARE_URL, bareHref, hrefFor } from './links.js';
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+// poradie je dôležité: kód a markdown odkazy sú pred voľnou URL/doménou
+const INLINE = new RegExp(
+  [
+    '(`[^`\\n]+`)',
+    '(\\*\\*[^*\\n]+\\*\\*)',
+    '(~~[^~\\n]+~~)',
+    '(\\*[^*\\s][^*\\n]*\\*)',
+    '(\\[[^\\]\\n]+\\]\\([^)\\s]+\\))',
+    '(https?:\\/\\/[^\\s<>()]+[^\\s<>().,;:!?\'"])',
+    `(${BARE_URL})`,
+  ].join('|'),
+  'gi',
+);
 
-function inline(text, onLink, keyBase = 'i') {
+// doména v e-maile (`a@b.sk`) alebo v ceste k súboru (`/x/y.com`) sa nemá otvárať
+const inTokenChar = (c) => c === '@' || c === '/' || c === '~' || c === '.' || c === '\\';
+
+function inline(text, onLink, keyBase = 'i', before = '') {
   const out = [];
   let last = 0;
   let n = 0;
@@ -13,24 +29,73 @@ function inline(text, onLink, keyBase = 'i') {
     if (m.index > last) out.push(text.slice(last, m.index));
     const t = m[0];
     const key = `${keyBase}${n++}`;
-    if (m[1]) out.push(<code key={key}>{t.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={key}>{inline(t.slice(2, -2), onLink, `${key}-`)}</strong>);
-    else if (m[3]) out.push(<del key={key}>{t.slice(2, -2)}</del>);
-    else if (m[4]) out.push(<em key={key}>{inline(t.slice(1, -1), onLink, `${key}-`)}</em>);
-    else {
-      const [label, href] = m[5] ? [t.slice(1, t.indexOf('](')), t.slice(t.indexOf('](') + 2, -1)] : [t, t];
+    if (m[1]) {
+      // URL v spätných apostrofoch (bežné v odpovediach) má byť klikateľná
+      const code = t.slice(1, -1);
+      const href = hrefFor(code);
+      const beforeCode = m.index > 0 ? text[m.index - 1] : before;
+      // explicitná schéma je odkaz vždy; holú doménu v ceste/e-maile nechaj ako kód
+      const hide = href && !/^https?:\/\//i.test(code) && inTokenChar(beforeCode);
       out.push(
-        <a
-          key={key}
-          href={href}
-          onClick={(e) => {
-            e.preventDefault();
-            onLink?.(href, e);
-          }}
-        >
-          {label}
-        </a>,
+        href && !hide ? (
+          <a
+            key={key}
+            href={href}
+            onClick={(e) => {
+              e.preventDefault();
+              onLink?.(href, e);
+            }}
+          >
+            <code>{code}</code>
+          </a>
+        ) : (
+          <code key={key}>{code}</code>
+        ),
       );
+    }
+    else if (m[2])
+      out.push(
+        <strong key={key}>
+          {inline(t.slice(2, -2), onLink, `${key}-`, m.index > 0 ? text[m.index - 1] : before)}
+        </strong>,
+      );
+    else if (m[3]) out.push(<del key={key}>{t.slice(2, -2)}</del>);
+    else if (m[4])
+      out.push(
+        <em key={key}>
+          {inline(t.slice(1, -1), onLink, `${key}-`, m.index > 0 ? text[m.index - 1] : before)}
+        </em>,
+      );
+    else {
+      const md = m[5];
+      const bare = m[7];
+      let href = t;
+      let label = t;
+      if (md) {
+        label = t.slice(1, t.indexOf(']('));
+        const raw = t.slice(t.indexOf('](') + 2, -1);
+        // do chatu púšťame len http(s) alebo doménu; javascript:/data:/relatívna cesta nie
+        href = hrefFor(raw);
+      } else if (bare) {
+        href = bareHref(t);
+      }
+      const prev = m.index > 0 ? text[m.index - 1] : before;
+      if ((md && !href) || (bare && (!href || inTokenChar(prev)))) {
+        out.push(label);
+      } else {
+        out.push(
+          <a
+            key={key}
+            href={href}
+            onClick={(e) => {
+              e.preventDefault();
+              onLink?.(href, e);
+            }}
+          >
+            {label}
+          </a>,
+        );
+      }
     }
     last = m.index + t.length;
   }
