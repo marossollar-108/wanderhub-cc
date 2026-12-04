@@ -4,8 +4,19 @@ import { useAppState } from '../../store.js';
 import Toggle from './Toggle.jsx';
 import { setRemoteSetting } from './stateActions.js';
 import { showToast } from '../claude/toast.js';
+import { isValidHost, normalizeHost } from '../../hostInput.js';
 
 const REFRESH_MS = 5000;
+
+// Domény pripravené na serveri. Výber sa ukladá do state.json profilu, takže
+// je viazaný na tento počítač a používateľa — iný počítač má svoj vlastný.
+const KNOWN_DOMAINS = [
+  { host: 'wanderhub.sollarmed.sk', note: 'ambulancia' },
+  { host: 'maros.wanderhub.tech', note: 'Maroš' },
+  { host: 'nika.wanderhub.tech', note: 'Dominika' },
+  { host: 'maja.wanderhub.tech', note: 'Majka' },
+  { host: 'maria.wanderhub.tech', note: 'Mária (alias)' },
+];
 
 function dot(ok) {
   return <span className={`rm-dot${ok ? ' ok' : ' bad'}`} aria-hidden="true" />;
@@ -28,6 +39,7 @@ export default function RemoteSection() {
   const [status, setStatus] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [login, setLogin] = useState('');
+  const [customHost, setCustomHost] = useState('');
   const [secret, setSecret] = useState(null);
   useEffect(() => {
     remoteProxySecret('get').then(setSecret).catch(() => {});
@@ -80,14 +92,37 @@ export default function RemoteSection() {
   const removeLogin = (value) => setRemoteSetting('allowedLogins', logins.filter((l) => l !== value));
 
   // externý proxy: zoznam Hostov a tajomstvo do hlavičky x-whcc-proxy
-  const setHosts = (text) =>
-    setRemoteSetting(
-      'externalHosts',
-      text
-        .split(/[\n,]+/)
-        .map((h) => h.trim())
-        .filter(Boolean),
-    );
+  const hosts = remote.externalHosts || [];
+  // staršie zápisy mohli mať schému, cestu alebo veľké písmená — bez zjednotenia
+  // by Host nikdy nesedel a externý prístup by ticho vracal 403
+  useEffect(() => {
+    const list = remote.externalHosts || [];
+    // normalizuj a zhoď prázdne/duplicitné; neplatný neprázdny záznam nechaj
+    // viditeľný, aby ho používateľ mohol vedome odobrať (nemažeme potichu)
+    const next = [];
+    for (const h of list) {
+      const n = normalizeHost(h);
+      if (n && !next.includes(n)) next.push(n);
+    }
+    if (next.length !== list.length || next.some((h, i) => h !== list[i])) {
+      setRemoteSetting('externalHosts', next);
+    }
+  }, [remote.externalHosts]);
+  const addHost = (value) => {
+    const host = normalizeHost(value);
+    if (!host) return;
+    if (!isValidHost(host)) {
+      showToast('Doména nemá správny tvar.');
+      return;
+    }
+    if (hosts.some((h) => h.toLowerCase() === host)) {
+      showToast('Táto doména už je v zozname.');
+      return;
+    }
+    setRemoteSetting('externalHosts', [...hosts, host]);
+    setCustomHost('');
+  };
+  const removeHost = (value) => setRemoteSetting('externalHosts', hosts.filter((h) => h !== value));
   const genSecret = async () => {
     try {
       setSecret(await remoteProxySecret('generate'));
@@ -282,13 +317,53 @@ export default function RemoteSection() {
           Prístup mimo Tailscale: nginx vystaví verejnú doménu, proxuje na tunel a pridá
           hlavičku <code>x-whcc-proxy</code> s tajomstvom. Párovanie zariadení ostáva.
         </p>
-        <textarea
-          className="st-input"
-          rows={2}
-          value={(remote.externalHosts || []).join('\n')}
-          placeholder="wanderhub.sollarmed.sk"
-          onChange={(e) => setHosts(e.target.value)}
-        />
+        <div className="rm-chips">
+          {hosts.map((h) => (
+            <span key={h} className="rm-chip">
+              {h}
+              <button type="button" aria-label={`Odobrať ${h}`} onClick={() => removeHost(h)}>
+                ×
+              </button>
+            </span>
+          ))}
+          {hosts.length === 0 && <span className="st-hint">Zatiaľ žiadna — vyber doménu.</span>}
+        </div>
+        <div className="st-inline">
+          <select
+            className="st-input"
+            aria-label="Pripravené domény"
+            value=""
+            onChange={(e) => addHost(e.target.value)}
+          >
+            <option value="">Vybrať pripravenú doménu…</option>
+            {KNOWN_DOMAINS.filter((d) => !hosts.some((h) => h.toLowerCase() === d.host)).map((d) => (
+              <option key={d.host} value={d.host}>
+                {d.host} — {d.note}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="st-inline">
+          <input
+            className="st-input"
+            value={customHost}
+            placeholder="iná.doména.tld"
+            spellCheck={false}
+            onChange={(e) => setCustomHost(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addHost(customHost);
+              }
+            }}
+          />
+          <button type="button" className="st-btn small" onClick={() => addHost(customHost)} disabled={!customHost.trim()}>
+            Pridať
+          </button>
+        </div>
+        <span className="st-hint">
+          Výber je uložený v tomto profile — doména je viazaná na tento počítač a používateľa.
+        </span>
         <div className="st-inline">
           <button type="button" className="st-btn small" onClick={genSecret}>
             {secret ? 'Nové tajomstvo' : 'Vygenerovať tajomstvo'}

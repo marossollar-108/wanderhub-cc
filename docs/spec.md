@@ -653,7 +653,11 @@ v `.secure.json` (`remote_proxy_secret`). Nginx na inom serveri vystaví doménu
 tunel a pridá hlavičku `x-whcc-proxy: <tajomstvo>`; `guard` prijme Host z `externalHosts`
 len s platnou hlavičkou (inak 403, bez tajomstva sa cesta neaktivuje). Párovanie zariadení
 a cookie ostávajú; Tailscale identita sa v tomto režime nahradzuje. Tajomstvo sa generuje
-v Nastavenia → Remote (get/generate/clear).
+v Nastavenia → Remote (get/generate/clear). Doména sa vyberá v tom istom mieste: čipy `externalHosts` + select
+pripravených domén (`wanderhub.sollarmed.sk`, `maros/nika/maja/maria.wanderhub.tech`)
+alebo vlastná. Ukladá sa do `state.json` profilu, takže je viazaná na počítač a používateľa;
+jeden počítač môže mať aj dve (ambulancia + osobná). Serverová časť a tunely:
+`docs/remote-domains.md`.
 
 ### Vždy dostupné („nestihla som zapnúť“)
 
