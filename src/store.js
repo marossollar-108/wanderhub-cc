@@ -28,6 +28,12 @@ export function defaultState() {
         preventSleep: true,
         allowedLogins: [], // prázdne = login tohto Macu (doplní Rust z Tailscale)
       },
+      // Vývoj: GitHub prehľad v ľavom sheete; login a farby repozitárov
+      github: {
+        login: 'marossollar-108',
+        repoColors: {},
+        sheetOpen: false,
+      },
     },
     terminalThemes: [],
     templates: [],
@@ -56,8 +62,9 @@ function withDefaults(loaded) {
     settings: {
       ...d.settings,
       ...(l.settings || {}),
-      // Remote má vlastný objekt — starší state.json nemusí mať všetky kľúče
+      // Remote a GitHub majú vlastné objekty — starší state.json nemusí mať všetky kľúče
       remote: { ...d.settings.remote, ...((l.settings || {}).remote || {}) },
+      github: { ...d.settings.github, ...((l.settings || {}).github || {}) },
     },
     terminalThemes: arr(l.terminalThemes, d.terminalThemes),
     templates: arr(l.templates, d.templates),

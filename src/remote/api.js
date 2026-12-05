@@ -37,6 +37,13 @@ export const chatWsPath = (chatId) => `/api/chats/${encodeURIComponent(chatId)}`
 // fotka z telefónu → appka ju uloží do <profil>/paste/ a vráti cestu pre session
 export const uploadFile = (mime, data, name) => fetch('/api/upload', opts('POST', { mime, data, name })).then(json);
 
+// Vývoj: GitHub prehľad, commity repozitára a hľadanie
+export const getGithubOverview = () => fetch('/api/github/overview', opts('GET')).then(json);
+export const getGithubRepo = (repo, page = 1) =>
+  fetch(`/api/github/repo?repo=${encodeURIComponent(repo)}&page=${page}`, opts('GET')).then(json);
+export const getGithubSearch = (q) =>
+  fetch(`/api/github/search?q=${encodeURIComponent(q)}`, opts('GET')).then(json);
+
 export const pairCreate = () => fetch('/api/pair', opts('POST', {})).then(json);
 export const pairPoll = (requestId) => fetch(`/api/pair/${encodeURIComponent(requestId)}`, opts('GET')).then(json);
 

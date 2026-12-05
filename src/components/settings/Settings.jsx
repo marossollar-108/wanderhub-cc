@@ -4,11 +4,13 @@ import TemplatesSection from './TemplatesSection.jsx';
 import GeneralSection from './GeneralSection.jsx';
 import AccountSection from './AccountSection.jsx';
 import RemoteSection from './RemoteSection.jsx';
+import GithubSection from './GithubSection.jsx';
 
 const SECTIONS = [
   ['appearance', 'Vzhľad'],
   ['templates', 'Šablóny'],
   ['general', 'Všeobecné'],
+  ['github', 'GitHub / Vývoj'],
   ['remote', 'Remote (mobil)'],
   ['account', 'Účet a predplatné 🔒'],
 ];
@@ -30,6 +32,7 @@ export default function Settings({ onOpenLoginTab, initialSection = 'appearance'
           {section === 'appearance' && <AppearanceSection />}
           {section === 'templates' && <TemplatesSection />}
           {section === 'general' && <GeneralSection />}
+          {section === 'github' && <GithubSection />}
           {section === 'remote' && <RemoteSection />}
           {/* odchod zo sekcie = unmount = pinLock() */}
           {section === 'account' && <AccountSection onOpenLoginTab={onOpenLoginTab} />}

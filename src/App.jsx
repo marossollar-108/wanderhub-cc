@@ -7,7 +7,9 @@ import { readableText } from './components/claude/tabLogic.js';
 import { appLabel, engineOf, windowTitle } from './profileLabel.js';
 import { getState, useAppState, flushSave } from './store.js';
 import ClaudePanel from './components/claude/ClaudePanel.jsx';
+import GithubSheet from './components/claude/GithubSheet.jsx';
 import Settings from './components/settings/Settings.jsx';
+import { setGithubSetting } from './components/settings/stateActions.js';
 import RemotePairDialog from './components/RemotePairDialog.jsx';
 
 const DEFAULT_PROFILE = { id: 'main', name: 'Hlavný', color: '#EB002F', accountMode: 'main' };
@@ -167,6 +169,7 @@ export default function App() {
   const [profile, setProfile] = useState(null); // null = ešte sa načítava, titulok ostáva z Rustu
   const [pairRequest, setPairRequest] = useState(null); // žiadosť telefónu o spárovanie
   const appTheme = useAppState((s) => s.settings.appTheme);
+  const githubOpen = useAppState((s) => s.settings.github?.sheetOpen);
   const deepseekModel = useAppState((s) => s.settings.deepseekModel);
   const grokModel = useAppState((s) => s.settings.grokModel);
   const engine = profile && engineOf(profile, deepseekModel, grokModel);
@@ -256,6 +259,16 @@ export default function App() {
         <div className="topbar-center" id="topbar-center" />
         <div className="topbar-switch">
           <button
+            className={`topbar-btn${githubOpen ? ' active' : ''}`}
+            onClick={() => {
+              setGithubSetting('sheetOpen', !githubOpen);
+              setView('claude');
+            }}
+            title="Vývoj z GitHubu"
+          >
+            Vývoj
+          </button>
+          <button
             className={`topbar-btn${view === 'claude' ? ' active' : ''}`}
             onClick={() => setView('claude')}
           >
@@ -280,7 +293,8 @@ export default function App() {
       <UpdateBar update={update} />
       <main className="main">
         {/* ClaudePanel je vždy namontovaný, aby taby a buffery neprišli o stav */}
-        <div className="view" style={{ display: view === 'claude' ? undefined : 'none' }}>
+        <div className="view claude-view" style={{ display: view === 'claude' ? undefined : 'none' }}>
+          {githubOpen && <GithubSheet />}
           <ClaudePanel isVisible={view === 'claude'} />
         </div>
         {view === 'settings' && (

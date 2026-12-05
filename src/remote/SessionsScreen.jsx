@@ -157,7 +157,7 @@ function NewTabSheet({ onClose, onCreated }) {
 }
 
 /** Zoznam sessionov živo cez WS /api/events; ťuk otvorí terminál, dlhý ťuk spustí zastavenú. */
-export default function SessionsScreen({ me, data, onData, onOpen, onReload }) {
+export default function SessionsScreen({ me, data, onData, onOpen, onOpenNews, onReload }) {
   const [sheet, setSheet] = useState(false);
   const [tick, setTick] = useState(0);
   const dataRef = useRef(data);
@@ -259,6 +259,18 @@ export default function SessionsScreen({ me, data, onData, onOpen, onReload }) {
       </header>
 
       <main className="rm-list" data-tick={tick}>
+        <button type="button" className="rm-news-entry" onClick={onOpenNews}>
+          <span className="rm-news-entry-icon" aria-hidden="true">
+            ⎇
+          </span>
+          <span className="rm-news-entry-text">
+            <span className="rm-news-entry-title">Vývoj aplikácií</span>
+            <span className="rm-news-entry-sub">GitHub · posledné commity a zmeny</span>
+          </span>
+          <span className="rm-news-entry-arrow" aria-hidden="true">
+            ›
+          </span>
+        </button>
         {pinned.length > 0 && <div className="rm-section-title">Pripnuté</div>}
         {pinned.map(row)}
         {byGroup.map(({ group, tabs: gt }) => (

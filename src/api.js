@@ -98,6 +98,11 @@ export const remoteSizeOwner = (tabId, owner) => invoke('remote_size_owner', { t
 // tajomstvo pre externý proxy: 'get' | 'generate' | 'clear'
 export const remoteProxySecret = (action) => invoke('remote_proxy_secret', { action });
 
+// --- Vývoj (GitHub) ---
+export const githubOverview = (login) => invoke('github_overview', { login });
+export const githubRepo = (login, repo, page = 1) => invoke('github_repo', { login, repo, page });
+export const githubSearch = (login, query) => invoke('github_search', { login, query });
+
 // --- appka ---
 export const appOpen = (path) => invoke('app_open', { path });
 export const appQuit = () => invoke('app_quit');

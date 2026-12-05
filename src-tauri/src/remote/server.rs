@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::github;
 use crate::pty::PtyShared;
 use crate::remote::{self, auth, pair};
 use crate::state::{base_dir_setting, load_state_file, AppState};
@@ -54,6 +55,10 @@ fn router(app: AppHandle) -> Router {
         .route("/api/upload", post(upload).layer(axum::extract::DefaultBodyLimit::max(28 * 1024 * 1024)))
         .route("/api/events", get(events))
         .route("/api/tabs/{id}/term", get(term))
+        // Vývoj: GitHub prehľad, commity repozitára a fulltextové hľadanie
+        .route("/api/github/overview", get(github_overview))
+        .route("/api/github/repo", get(github_repo))
+        .route("/api/github/search", get(github_search))
         .layer(axum::middleware::from_fn_with_state(app.clone(), auth::guard))
         .with_state(app)
 }
@@ -320,6 +325,65 @@ async fn tabs(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
     }
     let state = app.state::<AppState>();
     Json(tabs_payload(&state)).into_response()
+}
+
+fn github_login(app: &AppState) -> String {
+    let st = load_state_file(&app.state_path());
+    st.pointer("/settings/github/login")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(github::DEFAULT_LOGIN)
+        .to_string()
+}
+
+async fn github_overview(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
+    if let Err(res) = pair::device_from_headers(&app, &headers).await {
+        return res;
+    }
+    let (login, colors) = {
+        let state = app.state::<AppState>();
+        let st = load_state_file(&state.state_path());
+        let colors = st.pointer("/settings/github/repoColors").cloned().unwrap_or(json!({}));
+        (github_login(&state), colors)
+    };
+    match tokio::task::spawn_blocking(move || github::overview(&login)).await {
+        Ok(Ok(mut v)) => {
+            v["repoColors"] = colors;
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+async fn github_repo(State(app): State<AppHandle>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    if let Err(res) = pair::device_from_headers(&app, &headers).await {
+        return res;
+    }
+    let Some(repo) = q.get("repo").cloned() else {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Chýba repozitár." }))).into_response();
+    };
+    let page = q.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
+    let login = github_login(&app.state::<AppState>());
+    match tokio::task::spawn_blocking(move || github::repo_commits(&login, &repo, page)).await {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+async fn github_search(State(app): State<AppHandle>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    if let Err(res) = pair::device_from_headers(&app, &headers).await {
+        return res;
+    }
+    let query = q.get("q").cloned().unwrap_or_default();
+    let login = github_login(&app.state::<AppState>());
+    match tokio::task::spawn_blocking(move || github::search(&login, &query)).await {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
 }
 
 async fn templates(State(app): State<AppHandle>, headers: HeaderMap) -> Response {

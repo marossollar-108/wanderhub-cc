@@ -14,6 +14,15 @@ export function setRemoteSetting(key, value) {
   );
 }
 
+/** Nastavenie Vývoj (`settings.github.<key>`). */
+export function setGithubSetting(key, value) {
+  updateState((s) =>
+    s.settings.github?.[key] === value
+      ? s
+      : { ...s, settings: { ...s.settings, github: { ...s.settings.github, [key]: value } } },
+  );
+}
+
 /** Upraví vlastnú tému podľa id; `fn(theme)` vráti novú tému. */
 export function patchTheme(id, fn) {
   updateState((s) => ({

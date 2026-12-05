@@ -4,6 +4,7 @@ import PairScreen from './PairScreen.jsx';
 import SessionsScreen from './SessionsScreen.jsx';
 import TerminalScreen from './TerminalScreen.jsx';
 import ChatScreen from './ChatScreen.jsx';
+import NewsScreen from './NewsScreen.jsx';
 import TabStrip from './TabStrip.jsx';
 
 const WIDE = '(min-width: 900px)';
@@ -118,6 +119,17 @@ export default function App() {
     );
   }
 
+  if (screen === 'news') {
+    return (
+      <NewsScreen
+        onBack={() => {
+          setScreen('sessions');
+          load();
+        }}
+      />
+    );
+  }
+
   // široký režim: zoznam ostáva ako na mobile, vľavo; vpravo sú záložky a obsah
   if (wide) {
     const active = chatTab || term;
@@ -127,7 +139,14 @@ export default function App() {
     return (
       <div className="rm-wide">
         <aside className="rm-wide-side">
-          <SessionsScreen me={me} data={data} onData={setData} onOpen={openTab} onReload={load} />
+          <SessionsScreen
+            me={me}
+            data={data}
+            onData={setData}
+            onOpen={openTab}
+            onOpenNews={() => setScreen('news')}
+            onReload={load}
+          />
         </aside>
         <section className="rm-wide-main">
           <TabStrip
@@ -208,6 +227,7 @@ export default function App() {
       data={data}
       onData={setData}
       onOpen={openTab}
+      onOpenNews={() => setScreen('news')}
       onReload={load}
     />
   );

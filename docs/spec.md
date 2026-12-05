@@ -350,6 +350,7 @@ v `tabLogic.js`.
 | `src/components/settings/*` + `src/styles/settings.css` | Nastavenia |
 | `src/components/RemotePairDialog.jsx` — dialóg párovania telefónu (vlastník App) | Remote |
 | `remote.html`, `src/remote/*`, `src/styles/remote.css`, `public/sw.js` | Remote (PWA) |
+| `src/components/claude/GithubSheet.jsx`, `githubNews.js`, `src/components/settings/GithubSection.jsx`, `src/styles/github.css`, `src-tauri/src/github.rs` | Vývoj (GitHub) |
 | `src-tauri/**` | Rust backend |
 
 `App.jsx`: horná lišta (štítok s menom appky vo farbe profilu, v režime `deepseek` štítok
@@ -417,6 +418,8 @@ Udalosti na `window` medzi App a Claude panelom:
   riadku, rozostup, padding, kurzor); duplikovať vstavanú, premenovať, zmazať,
   export/import JSON jednej témy aj celého profilu farieb medzi klonmi (vlastné témy,
   predvolená téma, priradenie priečinkov, svetlá/tmavá téma appky).
+- **GitHub / Vývoj:** login účtu, zoznam repozitárov s color pickerom (farby v sheete),
+  „Načítať repozitáre“.
 - **Šablóny:** CRUD (`name`, `content`, `mode`, `color`), poradie ťahaním.
 - **Všeobecné:** `baseDir`, `restoreSessions`, `shareClaudeSetup`, `showTemplateBar`.
 - **Účet a predplatné 🔒** (skrytá sekcia za PINom): prvé nastavenie PINu (2× zadať),
@@ -571,6 +574,37 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
 
 ---
 
+## Vývoj (GitHub)
+
+Sheet „Vývoj“ je prehľad commitov celého účtu `settings.github.login` (default
+`marossollar-108`). Dáta číta Rust cez `gh api` (rovnaká autentifikácia ako update
+lišta), takže netreba vlastný token.
+
+- **Desktop:** prepínač „Vývoj“ v topbare (`settings.github.sheetOpen`) zobrazí sheet
+  dokovaný vľavo pred Claude panelom. Prvý zoznam sú repozitáre zoradené podľa
+  poslednej zmeny (`user/repos?sort=pushed`, doplnené o posledný commit autora z
+  `search/commits`); klik otvorí commity repozitára (`repos/:repo/commits?author=`).
+  Hore je hľadanie naprieč celým účtom (`search/commits?q=author:<login> <text>`),
+  ktoré hľadá aj v tele commitov; výsledky sú po dňoch (Dnes/Včera/dátum) s typom
+  commitu (feat/fix/…), farbou repozitára a rozbalením „Viac“.
+- **Mobil:** v zozname sessionov je hore položka „Vývoj aplikácií“, ktorá otvorí
+  samostatnú obrazovku (`NewsScreen`) s rovnakým zoznamom, detailom a hľadaním;
+  farby repozitárov prídu v odpovedi `/api/github/overview`.
+- **Farby:** Nastavenia → GitHub / Vývoj; `settings.github.repoColors[fullName]`
+  (bez záznamu stabilná farba z palety).
+- **Cache:** prehľad 5 minút; detail a hľadanie sa pýtajú pri každom použití.
+
+| príkaz | vstup | výstup |
+|---|---|---|
+| `github_overview` | `{ login? }` | `{ login, repos: [{ fullName, name, owner, private, pushedAt, description, language, latest }], totalCommits, fetchedAt }` |
+| `github_repo` | `{ login?, repo, page? }` | `{ repo, page, commits }` |
+| `github_search` | `{ login?, query }` | `{ totalCount, commits }` |
+
+`commits` = `{ repo, sha, shortSha, title, body, date, url, author }`.
+
+HTTP (PWA, po overení zariadenia): `GET /api/github/overview`,
+`GET /api/github/repo?repo=&page=`, `GET /api/github/search?q=`.
+
 ## Remote z mobilu (v5, 30. 11. 2026)
 
 Cieľ: z telefónu vidieť zoznam sessionov tejto appky (presne tie taby, ktoré sú na Macu)
@@ -698,6 +732,9 @@ jeden počítač môže mať aj dve (ambulancia + osobná). Serverová časť a 
 | `WS /api/tabs/:tabId/term` | terminál, viď nižšie |
 | `GET /api/tabs/:tabId/chat/history` | `{ events }` — história chatu z prepisu (posledných 400 správ) |
 | `WS /api/chats/:chatId` | živé udalosti chatu (rovnaké stream-json ako desktop); z telefónu `{type:"user", text}` / `{type:"interrupt"}`; server posiela `{type:"error", text}` |
+| `GET /api/github/overview` | `{ login, repos, totalCommits, fetchedAt, repoColors }` — Vývoj (repoColors z `settings.github.repoColors`) |
+| `GET /api/github/repo?repo=&page=` | `{ repo, page, commits }` — commity repozitára autora |
+| `GET /api/github/search?q=` | `{ totalCount, commits }` — hľadanie naprieč účtom |
 
 `RemoteTab = { id, kind, view ("terminal" | "chat"), chatId (bežiaci chat alebo null),
 label, color (vypočítaná ako tabColor), folder, groupId, pinned, running,

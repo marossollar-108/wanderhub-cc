@@ -13,6 +13,7 @@ import './styles/claude.css';
 import './styles/chat.css';
 import './styles/browser.css';
 import './styles/settings.css';
+import './styles/github.css';
 import App from './App.jsx';
 import { initStore } from './store.js';
 

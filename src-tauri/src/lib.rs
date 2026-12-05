@@ -5,6 +5,7 @@ pub mod browser;
 pub mod browser_linux;
 pub mod cctheme;
 pub mod chat;
+pub mod github;
 pub mod cmdkeys;
 pub mod clipboard;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -235,6 +236,9 @@ pub fn run() {
             chat::chat_kill,
             chat::chat_history,
             chat::chat_statusline,
+            github::github_overview,
+            github::github_repo,
+            github::github_search,
             clipboard::clipboard_has_image,
             clipboard::clipboard_save_image,
             clipboard::clipboard_read_text,
