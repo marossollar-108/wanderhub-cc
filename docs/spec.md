@@ -532,8 +532,10 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
   (`<config>/settings.json`; prebíja ho projekt a `.claude/settings.local.json`) a pošle mu
   JSON, aký inak dostáva od Claude Code: `session_id`, `transcript_path`, `cwd`, `model`,
   `context_window` (posledná odpoveď z prepisu, okno podľa režimu — DeepSeek 786 432,
-  Grok podľa modelu, Claude okno modelu), `rate_limits` (5h/7d zo streamu, keď ich Claude
-  pošle) a `session_name` z udalosti `session_title_changed`. Výstup (ANSI) sa vykreslí pod
+  Grok podľa modelu, Claude okno modelu), `rate_limits` (5h/7d zo streamu, inak z OAuth
+  usage endpointu — to isté, čo `/usage`; token sa číta z Keychainu podľa config
+  priečinka, cache 60 s, nikdy sa neloguje) a `session_name` z udalosti
+  `session_title_changed`. Výstup (ANSI) sa vykreslí pod
   vstupné pole. Pre model `claude-*` sa namiesto textu kreslia **dlaždice vedľa seba**:
   model, kontext v % (proti prahu auto-kompakcie, okno − 33 000), 5h a týždeň v %; posledná
   dlaždica je práca — „Bash beží“, prípadne „Agenti hotoví/celkom · %“ s názvami bežiacich

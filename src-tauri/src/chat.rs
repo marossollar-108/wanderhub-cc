@@ -3,6 +3,8 @@
 // Spustenie (účet, kľúče, env, login shell) je rovnaké ako pri PTY — `pty::plan_launch`.
 use serde::Serialize;
 use serde_json::Value;
+#[cfg(target_os = "macos")]
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -405,6 +407,174 @@ fn statusline_env(ctx: &StatusCtx, theme: &str) -> BTreeMap<String, String> {
     env
 }
 
+/// Keychain služba, pod ktorou Claude Code drží token pre daný config priečinok
+/// (`Claude Code-credentials-<sha256(configDir)[:8]>`; predvolený `~/.claude` je bez suffixu).
+#[cfg(target_os = "macos")]
+fn keychain_service(config_dir: &Path) -> String {
+    let default = account::home().join(".claude");
+    if default == config_dir {
+        return "Claude Code-credentials".into();
+    }
+    let mut h = Sha256::new();
+    h.update(config_dir.to_string_lossy().as_bytes());
+    let hex = format!("{:x}", h.finalize());
+    format!("Claude Code-credentials-{}", &hex[..8])
+}
+
+/// `security` môže čakať na odomknutie Keychainu alebo na povolenie prístupu —
+/// pátička nesmie zamrznúť, preto rovnaký watchdog ako pri statusline.
+#[cfg(target_os = "macos")]
+fn run_security(service: &str) -> Option<Vec<u8>> {
+    let mut child = Command::new("/usr/bin/security")
+        .args(["find-generic-password", "-s", service, "-w"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if start.elapsed() > std::time::Duration::from_secs(3) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(_) => return None,
+        }
+    };
+    let out = reader.join().ok()?;
+    if !status.success() {
+        return None;
+    }
+    Some(out)
+}
+
+/// Načíta 5h/7d usage z OAuth endpointu (to isté, čo `/usage`). Token ide z Keychainu
+/// do curl-u cez stdin, nikdy cez argumenty ani do logu.
+#[cfg(target_os = "macos")]
+fn fetch_usage_rates(config_dir: &Path) -> Option<Value> {
+    let service = keychain_service(config_dir);
+    let stdout = run_security(&service)?;
+    let cred: Value = serde_json::from_slice(&stdout).ok()?;
+    let oauth = cred.get("claudeAiOauth")?;
+    let token = oauth.get("accessToken")?.as_str()?;
+    let expires = oauth.get("expiresAt").and_then(Value::as_f64).unwrap_or(0.0);
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as f64;
+    // Claude Code ukladá ms; prijmi aj sekundy a neznámy tvar (endpoint vráti 401)
+    let expires_ms = if expires > 1e12 {
+        expires
+    } else if expires > 1e9 {
+        expires * 1000.0
+    } else {
+        0.0
+    };
+    if expires_ms > 0.0 && expires_ms < now_ms {
+        return None; // CLI si token obnoví pri ďalšej session
+    }
+    let mut child = Command::new("/usr/bin/curl")
+        .args(["-sS", "--max-time", "8", "-H", "@-", "https://api.anthropic.com/api/oauth/usage"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = write!(stdin, "Authorization: Bearer {token}\nanthropic-beta: oauth-2025-04-20\n");
+    }
+    let out = child.wait_with_output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn fetch_usage_rates(_config_dir: &Path) -> Option<Value> {
+    None
+}
+
+/// Endpoint vracia `five_hour`/`seven_day` s `utilization` už v percentách (0–100).
+fn usage_to_rates(v: &Value) -> Value {
+    let mut out = serde_json::Map::new();
+    for (src, dst) in [("five_hour", "five_hour"), ("seven_day", "seven_day")] {
+        let Some(w) = v.get(src).and_then(Value::as_object) else { continue };
+        let pct = w
+            .get("utilization")
+            .and_then(Value::as_f64)
+            .or_else(|| w.get("utilization_precise").and_then(Value::as_f64));
+        let resets = w.get("resets_at").cloned();
+        if pct.is_none() && resets.is_none() {
+            continue;
+        }
+        let mut entry = serde_json::Map::new();
+        if let Some(pct) = pct {
+            entry.insert("used_percentage".into(), serde_json::json!(pct));
+        }
+        if let Some(resets) = resets {
+            entry.insert("resets_at".into(), resets);
+        }
+        out.insert(dst.into(), Value::Object(entry));
+    }
+    Value::Object(out)
+}
+
+/// Usage endpoint je živší než stream; jeho hodnoty majú prednosť, stream doplní chýbajúce.
+fn merge_rates(stream: &Value, usage: Option<Value>) -> Value {
+    let mut out = match usage {
+        Some(Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
+    if let Some(stream) = stream.as_object() {
+        for (key, sv) in stream {
+            let entry = out.entry(key.clone()).or_insert_with(|| serde_json::json!({}));
+            if let (Some(entry), Some(sv)) = (entry.as_object_mut(), sv.as_object()) {
+                for (k, v) in sv {
+                    entry.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+/// Cache na 60 s, aby sa endpoint nepýtal pri každom prekreslení pátičky.
+static USAGE_CACHE: Mutex<Option<(String, std::time::Instant, Option<Value>)>> = Mutex::new(None);
+
+fn cached_usage_rates(ctx: &StatusCtx) -> Option<Value> {
+    if ctx.env.contains_key("WHCC_DEEPSEEK_KEY") || ctx.env.contains_key("WHCC_GROK_KEY") {
+        return None; // DeepSeek/Grok limity 5h/7d nemajú
+    }
+    let dir = config_dir_of(&ctx.env);
+    let key = dir.to_string_lossy().into_owned();
+    let now = std::time::Instant::now();
+    if let Ok(cache) = USAGE_CACHE.lock() {
+        if let Some((k, at, val)) = cache.as_ref() {
+            if k == &key && at.elapsed() < std::time::Duration::from_secs(60) {
+                return val.clone();
+            }
+        }
+    }
+    let val = fetch_usage_rates(&dir).and_then(|v| {
+        let rates = usage_to_rates(&v);
+        (!rates.as_object().map(|o| o.is_empty()).unwrap_or(true)).then_some(rates)
+    });
+    if let Ok(mut cache) = USAGE_CACHE.lock() {
+        *cache = Some((key, now, val.clone()));
+    }
+    val
+}
+
 /// Vstup, aký Claude Code posiela statusline (skript číta tieto polia).
 fn status_input(
     ctx: &StatusCtx,
@@ -542,7 +712,8 @@ pub async fn chat_statusline(
             .as_deref()
             .and_then(last_usage)
             .unwrap_or((0, 0));
-        let rates = rates.lock().map(|g| g.clone()).unwrap_or(Value::Null);
+        let stream_rates = rates.lock().map(|g| g.clone()).unwrap_or(Value::Null);
+        let rates = merge_rates(&stream_rates, cached_usage_rates(&ctx));
         let text = command.and_then(|cmd| {
             let input = status_input(&ctx, &model, &title, window, usage, &rates);
             run_statusline(&cmd, &statusline_env(&ctx, &theme), &input)
@@ -741,6 +912,36 @@ mod tests {
         let v = rates.lock().unwrap().clone();
         assert_eq!(v["five_hour"]["used_percentage"], 20.0);
         assert_eq!(v["seven_day"]["used_percentage"], 50.0);
+    }
+
+    #[test]
+    fn usage_endpoint_na_rate_limity() {
+        let v = serde_json::json!({
+            "five_hour": {"utilization": 100.0, "resets_at": "2026-12-05T18:49:59Z"},
+            "seven_day": {"utilization": 26.0, "resets_at": "2026-12-06T15:59:59Z"}
+        });
+        let r = usage_to_rates(&v);
+        assert_eq!(r["five_hour"]["used_percentage"], 100.0);
+        assert_eq!(r["seven_day"]["used_percentage"], 26.0);
+        assert_eq!(r["five_hour"]["resets_at"], "2026-12-05T18:49:59Z");
+        // usage má prednosť, stream doplní chýbajúce
+        let merged = merge_rates(
+            &serde_json::json!({
+                "five_hour": {"used_percentage": 10.0},
+                "seven_day": {"used_percentage": 20.0}
+            }),
+            Some(r),
+        );
+        assert_eq!(merged["five_hour"]["used_percentage"], 100.0);
+        assert_eq!(merged["seven_day"]["used_percentage"], 26.0);
+        // usage bez resets_at doplní stream po poliach
+        let partial = serde_json::json!({"five_hour": {"used_percentage": 100.0}});
+        let merged = merge_rates(&serde_json::json!({"five_hour": {"resets_at": 123}}), Some(partial));
+        assert_eq!(merged["five_hour"]["used_percentage"], 100.0);
+        assert_eq!(merged["five_hour"]["resets_at"], 123);
+        // bez usage ostane stream
+        let only_stream = merge_rates(&serde_json::json!({"five_hour": {"used_percentage": 10.0}}), None);
+        assert_eq!(only_stream["five_hour"]["used_percentage"], 10.0);
     }
 
     #[test]
