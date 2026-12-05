@@ -60,7 +60,9 @@ fn forbidden() -> Response {
     (StatusCode::FORBIDDEN, Json(json!({ "error": "zariadenie nie je povolené" }))).into_response()
 }
 
-/// Cookie schváleného zariadenia; token platí len s tým istým loginom a uzlom Tailscale.
+/// Cookie schváleného zariadenia. Na Tailscale ceste token platí len s tým istým
+/// loginom a uzlom; na externej ceste (platná `x-whcc-proxy`) je cookie jediná
+/// identita — Tailscale login ani uzol tam neexistujú.
 pub async fn device_from_headers(app: &AppHandle, headers: &HeaderMap) -> Result<RemoteDevice, Response> {
     let Some(token) = token_from_headers(headers) else { return Err(unauthorized()) };
     do_device_check(app, &token, headers).await
@@ -76,17 +78,25 @@ async fn do_device_check(app: &AppHandle, token: &str, headers: &HeaderMap) -> R
         (secure::find_remote_device(&state, &hash), state.remote.clone())
     };
     let Some(dev) = found else { return Err(forbidden()) };
-    let login = crate::remote::auth::login(headers).unwrap_or_default();
-    if !dev.login.is_empty() && !dev.login.eq_ignore_ascii_case(&login) {
-        return Err(forbidden());
-    }
-    // uzol: kto sa pýta, musí byť ten istý telefón (ukradnutá cookie z iného uzla nestačí)
-    if !dev.node_key.is_empty() {
-        let ip = crate::remote::auth::client_ip(headers);
-        let whois = tokio::task::spawn_blocking(move || rstate.whois_for(&ip)).await.ok().flatten();
-        if let Some(k) = whois.and_then(|w| w.node_key) {
-            if k != dev.node_key {
-                return Err(forbidden());
+    // Externý proxy (mimo Tailscale) nemá Tailscale login ani uzol — tam je jediná
+    // identita cookie zariadenia. Bez toho by sa každé vypnutie Tailscale tvárilo ako
+    // nové zariadenie a pýtalo PIN na Macu. Je to vedomý kompromis: externá cesta je
+    // single-factor (32 B token v HttpOnly/Secure cookie, odvolateľný v Nastaveniach);
+    // riziko ukradnutej cookie a jeho hranice sú v docs/spec.md.
+    let external = crate::remote::auth::external_ok(&app.state::<AppState>(), headers);
+    if !external {
+        let login = crate::remote::auth::login(headers).unwrap_or_default();
+        if !dev.login.is_empty() && !dev.login.eq_ignore_ascii_case(&login) {
+            return Err(forbidden());
+        }
+        // uzol: kto sa pýta, musí byť ten istý telefón (ukradnutá cookie z iného uzla nestačí)
+        if !dev.node_key.is_empty() {
+            let ip = crate::remote::auth::client_ip(headers);
+            let whois = tokio::task::spawn_blocking(move || rstate.whois_for(&ip)).await.ok().flatten();
+            if let Some(k) = whois.and_then(|w| w.node_key) {
+                if k != dev.node_key {
+                    return Err(forbidden());
+                }
             }
         }
     }

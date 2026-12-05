@@ -648,8 +648,11 @@ URL pre telefón = `https://<Self.DNSName bez bodky na konci>:<port>/`.
   - Po povolení telefón dostane token zariadenia (32 B náhodných, base64url) v cookie
     `whcc_dev` (HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=90 dní, každé použitie
     posúva platnosť). V `.secure.json` je len sha256 tokenu.
-  - Ďalšie otvorenia sú okamžité, bez akéhokoľvek kroku. Token platí len spolu so zhodným
-    loginom a uzlom Tailscale (ukradnutá cookie z iného uzla nestačí).
+  - Ďalšie otvorenia sú okamžité, bez akéhokoľvek kroku. Pri ceste cez Tailscale token
+    platí len so zhodným loginom a uzlom (ukradnutá cookie z iného uzla nestačí); pri
+    externom proxy (platná hlavička `x-whcc-proxy`) je cookie jediná identita — Tailscale
+    login ani uzol tam neexistujú, inak by každé vypnutie Tailscale vyzeralo ako nové
+    zariadenie a pýtalo PIN na Macu.
   - Odvolanie: Nastavenia → Remote → zoznam zariadení → „Odobrať“ (okamžite zavrie aj
     otvorené WebSockety daného zariadenia).
 
