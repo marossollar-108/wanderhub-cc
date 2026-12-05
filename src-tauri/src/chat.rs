@@ -28,6 +28,8 @@ pub struct ChatHandle {
     tab_id: String,
     /// Udalosti pre telefón (desktop ich dostáva cez Channel).
     events: tokio::sync::broadcast::Sender<Value>,
+    /// Posledné limity 5h/7d zo streamu — statusline ich inak nemá odkiaľ vziať.
+    rates: Arc<Mutex<Value>>,
 }
 
 /// Bežiaci chat pre telefón: id, session a odber udalostí.
@@ -100,6 +102,57 @@ fn line_event(line: &str) -> Option<Value> {
     }
 }
 
+/// Z `rate_limit_event` si pamätá posledné 5h/7d limity. Statusline ich čaká v JSON-e
+/// (`rate_limits.five_hour.used_percentage`), chat ich ale dostane len v streame.
+fn capture_rate_limits(ev: &Value, rates: &Arc<Mutex<Value>>) {
+    let Some(info) = ev
+        .get("rate_limit_info")
+        .or_else(|| ev.get("rate_limits"))
+        .and_then(Value::as_object)
+    else {
+        return;
+    };
+    let Ok(mut lock) = rates.lock() else { return };
+    if !lock.is_object() {
+        *lock = serde_json::json!({});
+    }
+    let out = lock.as_object_mut().unwrap();
+    for key in ["five_hour", "seven_day"] {
+        if let Some(v) = info.get(key).and_then(Value::as_object) {
+            write_rate(out, key, v);
+        }
+    }
+    // niektoré verzie posielajú jeden limit s `rateLimitType`
+    let kind = info.get("rateLimitType").or_else(|| info.get("rate_limit_type")).and_then(Value::as_str);
+    let key = match kind {
+        Some("five_hour") => Some("five_hour"),
+        Some("seven_day") => Some("seven_day"),
+        _ => None,
+    };
+    if let Some(key) = key {
+        write_rate(out, key, info);
+    }
+}
+
+fn write_rate(out: &mut serde_json::Map<String, Value>, key: &str, v: &serde_json::Map<String, Value>) {
+    let pct = v
+        .get("used_percentage")
+        .and_then(Value::as_f64)
+        .or_else(|| v.get("utilization").and_then(Value::as_f64).map(|u| u * 100.0));
+    let resets = v.get("resets_at").or_else(|| v.get("resetsAt")).cloned();
+    if pct.is_none() && resets.is_none() {
+        return;
+    }
+    let entry = out.entry(key).or_insert_with(|| Value::Object(serde_json::Map::new()));
+    let Some(entry) = entry.as_object_mut() else { return };
+    if let Some(pct) = pct {
+        entry.insert("used_percentage".into(), serde_json::json!(pct));
+    }
+    if let Some(resets) = resets {
+        entry.insert("resets_at".into(), resets);
+    }
+}
+
 fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_event: Channel<Value>) -> Result<ChatSpawnResult, String> {
     if opts.kind != "claude" {
         return Err("Chat vie len bežnú Claude session.".into());
@@ -126,14 +179,17 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_event: Channel<Value>) -> Re
     let child = Arc::new(Mutex::new(child));
     // udalosti tečú aj na telefón (broadcast); desktop ich dostáva cez Channel
     let (events, _) = tokio::sync::broadcast::channel::<Value>(512);
+    let rates = Arc::new(Mutex::new(Value::Null));
 
     // stdout: riadok = udalosť
     let out_events = on_event.clone();
     let out_bcast = events.clone();
+    let out_rates = rates.clone();
     let out_thread = std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
             if let Some(ev) = line_event(&line) {
+                capture_rate_limits(&ev, &out_rates);
                 let _ = out_bcast.send(ev.clone());
                 if out_events.send(ev).is_err() {
                     break;
@@ -175,7 +231,7 @@ fn do_spawn(handle: &AppHandle, opts: SpawnOpts, on_event: Channel<Value>) -> Re
 
     app.chats.lock().unwrap().insert(
         chat_id.clone(),
-        ChatHandle { stdin, child, status, tab_id: opts.tab_id.clone(), events },
+        ChatHandle { stdin, child, status, tab_id: opts.tab_id.clone(), events, rates },
     );
     Ok(ChatSpawnResult { chat_id, session_id, resumed })
 }
@@ -350,10 +406,15 @@ fn statusline_env(ctx: &StatusCtx, theme: &str) -> BTreeMap<String, String> {
 }
 
 /// Vstup, aký Claude Code posiela statusline (skript číta tieto polia).
-fn status_input(ctx: &StatusCtx, model: &str, title: &str, window: Option<u64>) -> Value {
+fn status_input(
+    ctx: &StatusCtx,
+    model: &str,
+    title: &str,
+    window: Option<u64>,
+    usage: (u64, u64),
+    rates: &Value,
+) -> Value {
     let transcript = transcript_path(&config_dir_of(&ctx.env), &ctx.session_id);
-    let usage =
-        transcript.as_deref().and_then(|p| tail_text(p, 512 * 1024)).as_deref().and_then(last_usage).unwrap_or((0, 0));
     let cwd = ctx.cwd.to_string_lossy().into_owned();
     let mut v = serde_json::json!({
         "hook_event_name": "Status",
@@ -369,11 +430,42 @@ fn status_input(ctx: &StatusCtx, model: &str, title: &str, window: Option<u64>) 
             "context_window_size": window,
         },
     });
+    if rates.is_object() && !rates.as_object().map(|o| o.is_empty()).unwrap_or(true) {
+        v["rate_limits"] = rates.clone();
+    }
     let title = title.trim();
     if !title.is_empty() {
         v["session_name"] = Value::String(title.to_string());
     }
     v
+}
+
+/// Čísla pre dlaždice chatu. Kontext meria rovnako ako statusline skript: proti prahu
+/// auto-kompakcie (okno − 33 000), nie proti celému oknu.
+fn build_stats(model: &str, usage: (u64, u64), window: Option<u64>, rates: &Value) -> Value {
+    let used = usage.0 + usage.1;
+    let limit = window.map(|w| if w > 33_000 { w - 33_000 } else { w });
+    let percent = limit
+        .filter(|l| *l > 0)
+        .map(|l| ((used as f64 / l as f64) * 100.0).round() as u64);
+    let rate = |key: &str| -> Value {
+        rates
+            .get(key)
+            .and_then(Value::as_object)
+            .map(|v| {
+                serde_json::json!({
+                    "percent": v.get("used_percentage").and_then(Value::as_f64),
+                    "resetsAt": v.get("resets_at").cloned().unwrap_or(Value::Null),
+                })
+            })
+            .unwrap_or(Value::Null)
+    };
+    serde_json::json!({
+        "model": model,
+        "context": { "used": used, "limit": limit, "percent": percent },
+        "fiveHour": rate("five_hour"),
+        "sevenDay": rate("seven_day"),
+    })
 }
 
 /// Spustí statusline príkaz s JSON na stdin a vráti jeho výstup (ANSI).
@@ -432,19 +524,31 @@ pub async fn chat_statusline(
     model: String,
     title: String,
     theme: String,
-) -> Result<Option<String>, String> {
-    let ctx = {
+) -> Result<Option<Value>, String> {
+    let found = {
         let app = handle.state::<AppState>();
         let map = app.chats.lock().unwrap();
-        map.get(&chat_id).map(|h| h.status.clone())
+        map.get(&chat_id).map(|h| (h.status.clone(), h.rates.clone()))
     };
-    let Some(ctx) = ctx else { return Ok(None) };
+    let Some((ctx, rates)) = found else { return Ok(None) };
     tauri::async_runtime::spawn_blocking(move || {
-        let command = statusline_command(&config_dir_of(&ctx.env), &ctx.cwd)?;
+        let command = statusline_command(&config_dir_of(&ctx.env), &ctx.cwd);
         let model = model_name(&ctx.env, &model);
         let window = context_window(&ctx.env, &model);
-        let input = status_input(&ctx, &model, &title, window);
-        run_statusline(&command, &statusline_env(&ctx, &theme), &input)
+        let transcript = transcript_path(&config_dir_of(&ctx.env), &ctx.session_id);
+        let usage = transcript
+            .as_deref()
+            .and_then(|p| tail_text(p, 512 * 1024))
+            .as_deref()
+            .and_then(last_usage)
+            .unwrap_or((0, 0));
+        let rates = rates.lock().map(|g| g.clone()).unwrap_or(Value::Null);
+        let text = command.and_then(|cmd| {
+            let input = status_input(&ctx, &model, &title, window, usage, &rates);
+            run_statusline(&cmd, &statusline_env(&ctx, &theme), &input)
+        });
+        let stats = build_stats(&model, usage, window, &rates);
+        Some(serde_json::json!({ "text": text, "stats": stats }))
     })
     .await
     .map_err(|e| e.to_string())
@@ -600,12 +704,62 @@ mod tests {
             cwd: PathBuf::from("/tmp/x"),
             session_id: "sid".into(),
         };
-        let v = status_input(&ctx, "deepseek-flash", "téma X", Some(786_432));
+        let rates = serde_json::json!({"five_hour": {"used_percentage": 12.0, "resets_at": 1}});
+        let v = status_input(&ctx, "deepseek-flash", "téma X", Some(786_432), (10, 5), &rates);
         assert_eq!(v["model"]["display_name"], "deepseek-flash");
         assert_eq!(v["context_window"]["context_window_size"], 786_432);
+        assert_eq!(v["context_window"]["total_input_tokens"], 10);
+        assert_eq!(v["rate_limits"]["five_hour"]["used_percentage"], 12.0);
         assert_eq!(v["session_name"], "téma X");
         assert_eq!(v["cwd"], "/tmp/x");
-        let v = status_input(&ctx, "m", "", None);
+        let v = status_input(&ctx, "m", "", None, (0, 0), &Value::Null);
         assert!(v.get("session_name").is_none());
+        assert!(v.get("rate_limits").is_none());
+    }
+
+    #[test]
+    fn rate_limity_z_udalosti() {
+        let rates = Arc::new(Mutex::new(Value::Null));
+        capture_rate_limits(
+            &serde_json::json!({"type":"rate_limit_event","rate_limit_info":{
+                "five_hour":{"utilization":0.12,"resets_at":123},
+                "seven_day":{"utilization":0.5,"resets_at":456}
+            }}),
+            &rates,
+        );
+        let v = rates.lock().unwrap().clone();
+        assert_eq!(v["five_hour"]["used_percentage"], 12.0);
+        assert_eq!(v["seven_day"]["used_percentage"], 50.0);
+        assert_eq!(v["five_hour"]["resets_at"], 123);
+        // jeden limit s rateLimitType sa pripojí k existujúcim
+        capture_rate_limits(
+            &serde_json::json!({"type":"rate_limit_event","rate_limit_info":{
+                "rateLimitType":"five_hour","utilization":0.2,"resetsAt":789
+            }}),
+            &rates,
+        );
+        let v = rates.lock().unwrap().clone();
+        assert_eq!(v["five_hour"]["used_percentage"], 20.0);
+        assert_eq!(v["seven_day"]["used_percentage"], 50.0);
+    }
+
+    #[test]
+    fn statistiky_pre_paticku() {
+        let stats = build_stats(
+            "claude-opus-5-5",
+            (182_000, 0),
+            Some(200_000),
+            &serde_json::json!({
+                "five_hour": {"used_percentage": 12.0, "resets_at": 1},
+                "seven_day": {"used_percentage": 61.0, "resets_at": 2},
+            }),
+        );
+        assert_eq!(stats["context"]["limit"], 167_000);
+        assert_eq!(stats["context"]["percent"], 109);
+        assert_eq!(stats["fiveHour"]["percent"], 12.0);
+        assert_eq!(stats["sevenDay"]["percent"], 61.0);
+        // bez limitov sú polia null, dlaždice ukážu „–"
+        let empty = build_stats("claude", (0, 0), Some(200_000), &Value::Null);
+        assert_eq!(empty["fiveHour"], Value::Null);
     }
 }

@@ -16,6 +16,7 @@ import {
   visibleBlocks,
   lineDiff,
   toolSummary,
+  workStatus,
 } from './chatModel.js';
 
 const STATUS_EVERY_MS = 5000; // rovnaké tempo ako statusline v termináli (refreshInterval 5)
@@ -49,6 +50,7 @@ export default function ChatView({
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState([]); // cesty k vloženým obrázkom
   const [statusText, setStatusText] = useState(null); // výstup statusline (ANSI) do pátičky
+  const [stats, setStats] = useState(null); // model, kontext a 5h/7d limity pre dlaždice
   const [chatIdNow, setChatIdNow] = useState(null); // bežiaca chat session (pátička ju potrebuje)
   // téma chatu (`chatThemeId`, inak téma okna): pozadie, text, plochy, akcent
   const themeVars = theme ? chatThemeVars(theme) : null;
@@ -203,8 +205,10 @@ export default function ChatView({
       // názov session z Claude Code; kým ho nemá, aspoň názov tabu
       const title = chat.meta.title || tab.label || '';
       chatStatusline(chatIdNow, chat.meta.model || '', title, lightTheme ? 'light' : 'dark')
-        .then((text) => {
-          if (alive && text) setStatusText(text);
+        .then((res) => {
+          if (!alive) return;
+          setStatusText(res?.text || null);
+          setStats(res?.stats || null);
         })
         .catch(() => {})
         .finally(() => {
@@ -219,27 +223,25 @@ export default function ChatView({
     };
   }, [shown, phase, chatIdNow, chat.meta.model, chat.meta.title, chat.busy, tab.label, lightTheme]);
 
-  // Pátička: bežiaci nástroj (typicky code review) — spinner a po skončení „hotové“
-  const live = runningTool(chat);
-  const liveKey = live ? `${live.id || live.name}:${String(live.input?.command || '').slice(0, 60)}` : null;
-  const [doneLabel, setDoneLabel] = useState(null);
-  const liveRef = useRef(null);
+  // Pátička: práca v aktuálnom ťahu (Bash, agenti) — spinner a po skončení „hotovo“
+  const job = workStatus(chat);
+  const [jobDone, setJobDone] = useState(false);
+  const wasBusyRef = useRef(false);
   useEffect(() => {
-    const prev = liveRef.current;
-    liveRef.current = live;
-    if (live) {
-      setDoneLabel(null);
+    if (job.busy) {
+      wasBusyRef.current = true;
+      setJobDone(false);
       return undefined;
     }
-    if (prev) {
-      setDoneLabel(workLabel(prev));
-      const t = setTimeout(() => setDoneLabel(null), 5000);
+    if (wasBusyRef.current) {
+      wasBusyRef.current = false;
+      setJobDone(true);
+      const t = setTimeout(() => setJobDone(false), 5000);
       return () => clearTimeout(t);
     }
     return undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveKey]);
-  const work = live ? { label: workLabel(live), done: false } : doneLabel ? { label: doneLabel, done: true } : null;
+  }, [job.busy]);
+  const work = job.busy ? job : jobDone ? { done: true } : null;
 
   // Rolovanie: nové správy ťahajú dole, len keď je používateľ dole
   const onScroll = () => {
@@ -436,7 +438,7 @@ export default function ChatView({
         </div>
       </div>
 
-      <ChatStatus text={statusText} permissionMode={chat.meta.permissionMode} tint={sessionTint} work={work} />
+      <ChatStatus text={statusText} stats={stats} tint={sessionTint} work={work} />
 
       {(failed || ended) && (
         <div className="claude-overlay">
@@ -459,21 +461,7 @@ export default function ChatView({
   );
 }
 
-// --- pátička: bežiaci nástroj ---
-
-/** Posledný nástroj bez výsledku (beží práve teraz), inak null. */
-function runningTool(chat) {
-  for (let i = chat.items.length - 1; i >= 0; i--) {
-    const it = chat.items[i];
-    if (it.kind !== 'assistant') continue;
-    const blocks = visibleBlocks(it);
-    for (let j = blocks.length - 1; j >= 0; j--) {
-      const b = blocks[j];
-      if (b.type === 'tool' && !b.result) return b;
-    }
-  }
-  return null;
-}
+// --- pátička: dlaždice model / kontext / limity / práca ---
 
 /** Text do pátičky: code review má vlastné meno, inak názov nástroja. */
 function workLabel(block) {
@@ -482,24 +470,36 @@ function workLabel(block) {
   return block?.name || 'Nástroj';
 }
 
+const toneOf = (p) => (p == null ? 'na' : p >= 85 ? 'crit' : p >= 60 ? 'warn' : 'ok');
+const pctText = (p) => (p == null ? '–' : `${Math.round(p)} %`);
+const tokenText = (n) => (n == null ? '–' : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
+const resetText = (stat) => {
+  if (!stat || stat.resetsAt == null) return undefined;
+  const raw = stat.resetsAt;
+  const d = typeof raw === 'number' ? new Date(raw < 1e12 ? raw * 1000 : raw) : new Date(raw);
+  return Number.isNaN(d.getTime()) ? undefined : `reset ${d.toLocaleString('sk-SK')}`;
+};
+
 // --- položky ---
 
-/** Pátička pod vstupným poľom: výstup statusline (ANSI) + stav povolení ako v termináli. */
-function ChatStatus({ text, permissionMode, tint, work }) {
+/** Pátička pod vstupným poľom: pre Claude dlaždice, inak statusline text. */
+function ChatStatus({ text, stats, tint, work }) {
   const lines = String(text || '')
     .split('\n')
     .filter((line) => line.length > 0);
-  const bypass = permissionMode === 'bypassPermissions';
   // riadok s témou: skript kreslí názov len tučne, farbu session (`/color`) doplní appka
   const plain = (line) => line.replace(/\x1b\[[0-9;]*m/g, '');
-  const themeLine = tint ? lines.findIndex((line) => plain(line).startsWith('téma ')) : -1;
-  if (!lines.length && !bypass) return null;
+  const themeLine = lines.findIndex((line) => plain(line).startsWith('téma '));
+  const claude = /^claude-/i.test((stats && stats.model) || '');
+  const shown = claude ? (themeLine >= 0 ? [lines[themeLine]] : []) : lines;
+  const hasTiles = claude && stats;
+  if (!shown.length && !work && !hasTiles) return null;
   return (
     <div className="chat-status">
-      {lines.map((line, i) => (
+      {shown.map((line, i) => (
         <div key={i} className="chat-status-line">
           {ansiSegments(line).map((seg, j) => {
-            const themed = i === themeLine && seg.bold && !seg.color;
+            const themed = seg.bold && !seg.color && (claude ? themeLine >= 0 : i === themeLine);
             return (
               <span
                 key={j}
@@ -515,19 +515,91 @@ function ChatStatus({ text, permissionMode, tint, work }) {
           })}
         </div>
       ))}
-      {work && (
-        <div className={`chat-status-work${work.done ? ' done' : ''}`} role="status">
-          {work.done ? <span className="chat-status-work-ok">✓</span> : <span className="chat-status-spin" aria-hidden="true" />}
-          <span>
-            {work.label} {work.done ? 'hotové' : 'beží…'}
-          </span>
+      {claude ? (
+        <div className="chat-tiles">
+          {stats && <ChatTiles stats={stats} />}
+          {work && <WorkTile work={work} />}
         </div>
+      ) : (
+        work && (
+          <div className="chat-tiles">
+            <WorkTile work={work} />
+          </div>
+        )
       )}
-      {bypass && (
-        <div className="chat-status-perm" title="Session beží s --dangerously-skip-permissions, rovnako ako v termináli.">
-          ▶▶ bypass permissions on
-        </div>
-      )}
+    </div>
+  );
+}
+
+/** Dlaždice modelu, kontextu a 5h/7d limitov. */
+function ChatTiles({ stats }) {
+  const model = String(stats.model || '').replace(/\[1m\]$/, '');
+  const ctx = stats.context || {};
+  return (
+    <>
+      <div className="chat-tile">
+        <span className="chat-tile-label">model</span>
+        <span className="chat-tile-value" title={stats.model}>
+          {model || '–'}
+        </span>
+      </div>
+      <div className="chat-tile">
+        <span className="chat-tile-label">kontext</span>
+        <span
+          className={`chat-tile-value ${toneOf(ctx.percent)}`}
+          title={`${tokenText(ctx.used)} / ${tokenText(ctx.limit)}`}
+        >
+          {pctText(ctx.percent)}
+        </span>
+        <span className="chat-tile-sub">
+          {tokenText(ctx.used)}/{tokenText(ctx.limit)}
+        </span>
+      </div>
+      <div className="chat-tile" title={resetText(stats.fiveHour)}>
+        <span className="chat-tile-label">5 h</span>
+        <span className={`chat-tile-value ${toneOf(stats.fiveHour && stats.fiveHour.percent)}`}>
+          {pctText(stats.fiveHour && stats.fiveHour.percent)}
+        </span>
+      </div>
+      <div className="chat-tile" title={resetText(stats.sevenDay)}>
+        <span className="chat-tile-label">týždeň</span>
+        <span className={`chat-tile-value ${toneOf(stats.sevenDay && stats.sevenDay.percent)}`}>
+          {pctText(stats.sevenDay && stats.sevenDay.percent)}
+        </span>
+      </div>
+    </>
+  );
+}
+
+/** Dlaždica práce: Bash, agenti (percento za skupinu) alebo iný nástroj. */
+function WorkTile({ work }) {
+  const done = Boolean(work.done);
+  const bash = work.bash || [];
+  const agents = work.agentsRunning || [];
+  const others = work.others || [];
+  const parts = [];
+  if (!done) {
+    if (bash.length) parts.push(bash.length > 1 ? `Bash ×${bash.length} bežia` : 'Bash beží');
+    if (agents.length) parts.push(`Agenti ${work.agentsDone}/${work.agents.length} · ${work.percent} %`);
+    if (others.length) parts.push(`${workLabel(others[0])} beží`);
+  }
+  const text = done ? '✓ hotovo' : parts.join(' · ') || 'beží';
+  const subs = done
+    ? []
+    : [
+        ...bash.map((b) => String(b.input?.command || '').trim().split('\n')[0]),
+        ...agents.map((a) => toolSummary(a.name, a.input || {})),
+      ]
+        .filter(Boolean)
+        .slice(0, 3);
+  return (
+    <div className={`chat-tile chat-tile-work${done ? ' done' : ''}`} role="status">
+      <span className="chat-tile-label">práca</span>
+      <span className="chat-tile-value">
+        {!done && <span className="chat-status-spin" aria-hidden="true" />}
+        {text}
+      </span>
+      {subs.length > 0 && <span className="chat-tile-sub">{subs.join(' · ')}</span>}
     </div>
   );
 }

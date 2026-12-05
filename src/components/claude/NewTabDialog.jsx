@@ -13,6 +13,14 @@ const readMode = () => {
     return 'folder';
   }
 };
+const VIEW_KEY = 'whcc:newTabView';
+const readView = () => {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'chat' ? 'chat' : 'terminal';
+  } catch {
+    return 'terminal';
+  }
+};
 
 /**
  * Dialóg nového tabu: hľadanie priečinka, label, farba, téma okna. `folder` '' = základný priečinok.
@@ -32,6 +40,7 @@ export default function NewTabDialog({
   onCancel,
 }) {
   const [mode, setModeState] = useState(readMode);
+  const [view, setViewState] = useState(readView);
   const [launchers, setLaunchers] = useState([]);
   const [lLoading, setLLoading] = useState(true);
   const [lError, setLError] = useState(null);
@@ -43,6 +52,15 @@ export default function NewTabDialog({
       localStorage.setItem(MODE_KEY, m);
     } catch {
       // localStorage nemusí byť dostupné – voľba sa len nezapamätá
+    }
+  };
+  // posledná voľba (chat/terminál) platí aj pre ďalšiu novú session
+  const setView = (v) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // localStorage nemusí byť dostupné
     }
   };
   const [folders, setFolders] = useState([]);
@@ -129,7 +147,7 @@ export default function NewTabDialog({
       onCreateShell({ folder: selected, label: label.trim() || selected || 'Terminál', color });
       return;
     }
-    onCreate({ folder: selected, label: label.trim() || selected || 'Claude', color, themeId });
+    onCreate({ folder: selected, label: label.trim() || selected || 'Claude', color, themeId, view });
   };
 
   const onKeyDown = (e) => {
@@ -273,6 +291,31 @@ export default function NewTabDialog({
                   </button>
                 ),
               )}
+            </div>
+          </div>
+        )}
+        {!isShell && (
+          <div className="claude-field">
+            <span>Zobrazenie</span>
+            <div className="claude-mode-switch" role="tablist" aria-label="Zobrazenie novej session">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'terminal'}
+                className={`claude-mode${view === 'terminal' ? ' active' : ''}`}
+                onClick={() => setView('terminal')}
+              >
+                Terminál
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'chat'}
+                className={`claude-mode${view === 'chat' ? ' active' : ''}`}
+                onClick={() => setView('chat')}
+              >
+                Chat
+              </button>
             </div>
           </div>
         )}

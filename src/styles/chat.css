@@ -721,28 +721,6 @@
   word-break: break-word;
 }
 
-.chat-status-perm {
-  margin-top: 2px;
-  color: var(--danger);
-  font-weight: 600;
-}
-
-/* pátička: bežiaci nástroj (code review) — spinner, potom „hotové“ */
-.chat-status-work {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.chat-status-work.done {
-  color: var(--chat-ok);
-}
-
-.chat-status-work-ok {
-  font-weight: 700;
-}
-
 .chat-status-spin {
   width: 10px;
   height: 10px;
@@ -757,4 +735,72 @@
   to {
     transform: rotate(360deg);
   }
+}
+
+/* dlaždice: model · kontext · 5h · týždeň · práca */
+.chat-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.chat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 64px;
+  max-width: 240px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.chat-tile-label {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.chat-tile-value {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-tile-value.ok {
+  color: var(--chat-ok);
+}
+
+.chat-tile-value.warn {
+  color: #d7a63c;
+}
+
+.chat-tile-value.crit {
+  color: var(--danger);
+}
+
+.chat-tile-value.na {
+  color: var(--text-muted);
+}
+
+.chat-tile-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-tile-work.done,
+.chat-tile-work.done .chat-tile-value {
+  color: var(--chat-ok);
 }

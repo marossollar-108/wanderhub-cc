@@ -335,6 +335,49 @@ export function lineDiff(oldText, newText) {
   return out;
 }
 
+const AGENT_TOOLS = new Set(['Task', 'Agent']);
+
+/**
+ * Stav práce v aktuálnom ťahu (po poslednej správe používateľa): bežiaci Bash,
+ * bežiaci agenti (Task/Agent) a hotoví agenti. Percento je za skupinu agentov —
+ * Claude Code percento jednotlivého agenta neposiela.
+ */
+export function workStatus(chat) {
+  const items = Array.isArray(chat?.items) ? chat.items : [];
+  let start = 0;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].kind === 'user') {
+      start = i + 1;
+      break;
+    }
+  }
+  const tools = [];
+  for (let i = start; i < items.length; i++) {
+    const it = items[i];
+    if (it.kind !== 'assistant') continue;
+    for (const b of visibleBlocks(it)) {
+      if (b.type === 'tool') tools.push(b);
+    }
+  }
+  const running = tools.filter((b) => !b.result);
+  const agents = tools.filter((b) => AGENT_TOOLS.has(b.name));
+  const agentsRunning = agents.filter((b) => !b.result);
+  const agentsDone = agents.length - agentsRunning.length;
+  const bash = running.filter((b) => b.name === 'Bash');
+  const others = running.filter((b) => b.name !== 'Bash' && !AGENT_TOOLS.has(b.name));
+  return {
+    tools,
+    running,
+    agents,
+    agentsRunning,
+    agentsDone,
+    percent: agents.length ? Math.round((agentsDone / agents.length) * 100) : 0,
+    bash,
+    others,
+    busy: running.length > 0,
+  };
+}
+
 /** Krátky popis volania nástroja do hlavičky karty. */
 export function toolSummary(name, input = {}) {
   const short = (p) => {

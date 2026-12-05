@@ -10,6 +10,7 @@ import {
   toolSummary,
   cleanUserText,
   interruptLine,
+  workStatus,
 } from './chatModel.js';
 
 const run = (events, s = initialChat()) => events.reduce((st, ev) => reduceEvent(st, ev), s);
@@ -175,4 +176,38 @@ test('farba session z /color (naživo aj z histórie)', () => {
     },
   ]);
   assert.equal(bad.meta.sessionColor, undefined);
+});
+
+test('práca v chate: Bash a agenti v aktuálnom ťahu', () => {
+  const tool = (name, id, result = null, input = {}) => ({ type: 'tool', id, name, input, result });
+  const chat = {
+    items: [
+      { kind: 'user', text: 'x' },
+      {
+        kind: 'assistant',
+        blocks: [
+          tool('Task', 't1', null, { description: 'Prieskum' }),
+          tool('Bash', 'b1', null, { command: 'npm test' }),
+          tool('Task', 't2', { text: 'ok' }, { description: 'Druhý' }),
+        ],
+      },
+    ],
+  };
+  const w = workStatus(chat);
+  assert.equal(w.busy, true);
+  assert.equal(w.bash.length, 1);
+  assert.equal(w.agents.length, 2);
+  assert.equal(w.agentsRunning.length, 1);
+  assert.equal(w.agentsDone, 1);
+  assert.equal(w.percent, 50);
+  // práca z predošlého ťahu sa neráta
+  const old = {
+    items: [
+      { kind: 'assistant', blocks: [tool('Task', 'old')] },
+      { kind: 'user', text: 'nová' },
+      { kind: 'assistant', blocks: [] },
+    ],
+  };
+  assert.equal(workStatus(old).agents.length, 0);
+  assert.equal(workStatus(old).busy, false);
 });

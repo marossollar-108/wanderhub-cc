@@ -119,10 +119,11 @@ export default function ClaudePanel({ isVisible }) {
     );
   }, []);
 
-  const createTab = ({ folder, label, color, themeId }) => {
+  const createTab = ({ folder, label, color, themeId, view }) => {
     const id = newId('tab');
     const tab = { id, label, color: color || null, folder: folder || '', groupId: null, sessionId: null };
     if (themeId) tab.themeId = themeId;
+    if (view === 'chat') tab.view = 'chat';
     updateState((s) => ({
       ...s,
       activeTabId: id,

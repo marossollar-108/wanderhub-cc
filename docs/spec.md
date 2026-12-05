@@ -407,12 +407,16 @@ Udalosti na `window` medzi App a Claude panelom:
   seba, do skupiny aj pripnúť. Bodka je sivá, keď PTY beží, a prázdny krúžok, keď nie
   (titulky Claude sa ignorujú). Obrázok zo schránky sa nevkladá; textový paste a
   drag&drop ciest fungujú. Po skončení „Terminál skončil“ + „Spustiť znova“ (nový shell).
+- **Chat hneď pri štarte:** dialóg novej Claude session má prepínač „Zobrazenie:
+  Terminál / Chat“. Voľba `chat` uloží do tabu `view: "chat"`, takže sa hneď otvorí
+  ChatView a spustí chat; posledná voľba sa pamätá v `localStorage` (`whcc:newTabView`).
 
 ### Nastavenia
 - **Vzhľad:** téma appky; výber témy terminálu so **živým náhľadom** (malý xterm so
   `SAMPLE_ANSI`); editor vlastnej témy (farby cez color picker, font, veľkosť, výška
   riadku, rozostup, padding, kurzor); duplikovať vstavanú, premenovať, zmazať,
-  export/import JSON.
+  export/import JSON jednej témy aj celého profilu farieb medzi klonmi (vlastné témy,
+  predvolená téma, priradenie priečinkov, svetlá/tmavá téma appky).
 - **Šablóny:** CRUD (`name`, `content`, `mode`, `color`), poradie ťahaním.
 - **Všeobecné:** `baseDir`, `restoreSessions`, `shareClaudeSetup`, `showTemplateBar`.
 - **Účet a predplatné 🔒** (skrytá sekcia za PINom): prvé nastavenie PINu (2× zadať),
@@ -528,13 +532,16 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
   (`<config>/settings.json`; prebíja ho projekt a `.claude/settings.local.json`) a pošle mu
   JSON, aký inak dostáva od Claude Code: `session_id`, `transcript_path`, `cwd`, `model`,
   `context_window` (posledná odpoveď z prepisu, okno podľa režimu — DeepSeek 786 432,
-  Grok podľa modelu, Claude okno modelu) a `session_name` z udalosti
-  `session_title_changed`. Výstup (ANSI) sa vykreslí pod vstupné pole, pod ním riadok
-  „▶▶ bypass permissions on“ (session beží s `--dangerously-skip-permissions`). Farbu
-  názvu v riadku „téma“ určuje `/color`; Claude Code ju drží len v pamäti, preto ju chat
-  číta z udalosti `local_command_run` (naživo) a z textu príkazu v prepise (po obnovení
-  session) a berie farbu z ANSI palety témy. Bez `statusLine` alebo pri chybe
-  sa pátička neukáže.
+  Grok podľa modelu, Claude okno modelu), `rate_limits` (5h/7d zo streamu, keď ich Claude
+  pošle) a `session_name` z udalosti `session_title_changed`. Výstup (ANSI) sa vykreslí pod
+  vstupné pole. Pre model `claude-*` sa namiesto textu kreslia **dlaždice vedľa seba**:
+  model, kontext v % (proti prahu auto-kompakcie, okno − 33 000), 5h a týždeň v %; posledná
+  dlaždica je práca — „Bash beží“, prípadne „Agenti hotoví/celkom · %“ s názvami bežiacich
+  agentov (percento je za skupinu; Claude Code percento jednotlivého agenta neposiela).
+  Bypass permissions sa v chate nezobrazuje. Farbu názvu v riadku „téma“ určuje `/color`;
+  Claude Code ju drží len v pamäti, preto ju chat číta z udalosti `local_command_run`
+  (naživo) a z textu príkazu v prepise (po obnovení session) a berie farbu z ANSI palety
+  témy. Bez `statusLine` sa pre Claude dlaždice ukážu aj tak (text chýba).
 - **Téma:** chat preberá tému tabu (`resolveChatTheme`: `tab.chatThemeId`, inak
   `tab.themeId`) — pozadie a text z nej, plochy a okraje sa dopočítajú zmiešaním, akcent
   je modrá témy (`themes.js → chatThemeVars`). Vlastná téma len pre chat sa vyberá
@@ -558,7 +565,7 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
 | `chat_write` | `{ chatId, message }` (JSON objekt, pošle sa ako jeden riadok) | — |
 | `chat_kill` | `{ chatId }` | — |
 | `chat_history` | `{ sessionId }` | `[{ type: "user" \| "assistant", message }]` |
-| `chat_statusline` | `{ chatId, model, title, theme }` | `string \| null` (ANSI výstup statusline) |
+| `chat_statusline` | `{ chatId, model, title, theme }` | `{ text: string \| null, stats: { model, context: { used, limit, percent }, fiveHour: { percent, resetsAt } \| null, sevenDay: … } } \| null` |
 
 ---
 
