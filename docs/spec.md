@@ -554,10 +554,15 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
   mobilná PWA má vlastnú paletu). Svetlosť témy určuje aj
   paletu pátičky a farbu názvu z `/color` (`sessionColorHex`). Prepnutie témy okna teda
   mení aj chat, ak nemá vlastnú.
+- **Lomkové príkazy:** keď vstup začne `/` (bez medzery), nad poľom sa ponúkne filter
+  z `slash_commands` z `init` udalosti; ↑↓ vyberá, Enter/klik vloží príkaz, Esc zavrie.
+  Interaktívne príkazy (`config`, `login`, `resume`, `permissions`, `mcp`, `agents`,
+  `hooks`, `help`, `model`, `output-style`, `focus`) ponúknu „terminál“ a prepnú tab;
+  ostatné (lokálne príkazy aj skilly) sa vložia do vstupu a odošlú Enterom.
 - **Neobsahuje (zatiaľ):** interaktívne obrazovky Claude Code (`/login`, `/config`, výber
-  pri `/resume`, menu lomkových príkazov) — na ne je prepnutie na terminál; otázky na
-  povolenia (session beží so `--dangerously-skip-permissions` ako terminál); spustenie
-  chatu z telefónu (telefón sa pripojí len k bežiacemu chatu, viď nižšie).
+  pri `/resume`) — na ne je prepnutie na terminál; otázky na povolenia (session beží so
+  `--dangerously-skip-permissions` ako terminál); spustenie chatu z telefónu (telefón sa
+  pripojí len k bežiacemu chatu, viď nižšie).
 - **Telefón:** chatový tab je v zozname ako `chat` a telefón ho otvorí ako chatovú
   obrazovku (`src/remote/ChatScreen.jsx`): história z prepisu (`GET
   /api/tabs/:id/chat/history`) + živé stream-json udalosti (`WS /api/chats/:chatId`),

@@ -18,6 +18,7 @@ import {
   toolSummary,
   workStatus,
 } from './chatModel.js';
+import { filterSlashCommands, isInteractiveSlash } from './slashCommands.js';
 
 const STATUS_EVERY_MS = 5000; // rovnaké tempo ako statusline v termináli (refreshInterval 5)
 
@@ -48,6 +49,7 @@ export default function ChatView({
   const [exitCode, setExitCode] = useState(null);
   const [chat, setChat] = useState(initialChat);
   const [draft, setDraft] = useState('');
+  const [slashIdx, setSlashIdx] = useState(0);
   const [images, setImages] = useState([]); // cesty k vloženým obrázkom
   const [statusText, setStatusText] = useState(null); // výstup statusline (ANSI) do pátičky
   const [stats, setStats] = useState(null); // model, kontext a 5h/7d limity pre dlaždice
@@ -57,6 +59,10 @@ export default function ChatView({
   const themeClass = theme ? (theme.appearance === 'light' ? ' chat-light' : ' chat-dark') : '';
   const lightTheme = theme ? theme.appearance === 'light' : document.documentElement.dataset.theme === 'light';
   const sessionTint = sessionColorHex(theme, chat.meta.sessionColor);
+  // slash menu: ponuka z `slash_commands`, kým je vo vstupe len `/` a meno
+  const slashCommands = chat.meta.slashCommands || [];
+  const slashOpen = phase === 'running' && draft.startsWith('/') && !/\s/.test(draft);
+  const slashItems = slashOpen ? filterSlashCommands(slashCommands, draft.slice(1)) : [];
 
   const tabRef = useRef(tab);
   tabRef.current = tab;
@@ -344,7 +350,44 @@ export default function ChatView({
     }
   };
 
+  useEffect(() => {
+    setSlashIdx(0);
+  }, [draft]);
+
+  const pickSlash = (name) => {
+    if (isInteractiveSlash(name)) {
+      setDraft('');
+      onSwitchView?.(tab.id, 'terminal');
+      showToast(`/${name} je interaktívny — pokračuj v termináli`, 5000);
+      return;
+    }
+    setDraft(`/${name} `);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
   const onKeyDown = (e) => {
+    if (slashOpen && slashItems.length) {
+      if (e.key === 'ArrowDown' && !e.isComposing) {
+        e.preventDefault();
+        setSlashIdx((i) => (i + 1) % slashItems.length);
+        return;
+      }
+      if (e.key === 'ArrowUp' && !e.isComposing) {
+        e.preventDefault();
+        setSlashIdx((i) => (i - 1 + slashItems.length) % slashItems.length);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDraft('');
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing) {
+        e.preventDefault();
+        pickSlash(slashItems[Math.min(slashIdx, slashItems.length - 1)]);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing) {
       e.preventDefault();
       submit();
@@ -405,6 +448,37 @@ export default function ChatView({
                   </button>
                 </span>
               ))}
+            </div>
+          )}
+          {slashOpen && slashItems.length > 0 && (
+            <div
+              className="chat-slash"
+              role="listbox"
+              aria-label="Lomkové príkazy"
+              aria-activedescendant={`chat-slash-opt-${slashIdx}`}
+            >
+              {slashItems.map((name, i) => {
+                const interactive = isInteractiveSlash(name);
+                return (
+                  <button
+                    key={name}
+                    id={`chat-slash-opt-${i}`}
+                    type="button"
+                    role="option"
+                    aria-selected={i === slashIdx}
+                    className={`chat-slash-item${i === slashIdx ? ' active' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      pickSlash(name);
+                    }}
+                    onMouseEnter={() => setSlashIdx(i)}
+                  >
+                    <span className="chat-slash-name">/{name}</span>
+                    {interactive && <span className="chat-slash-term">terminál</span>}
+                  </button>
+                );
+              })}
+              <div className="chat-slash-hint">↑↓ výber · Enter vloží · Esc zavrie</div>
             </div>
           )}
           <div className="chat-input-row">
