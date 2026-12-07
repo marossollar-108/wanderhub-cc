@@ -515,6 +515,32 @@ async fn wait_running(app: &AppHandle, tab_id: &str, secs: u64) -> bool {
     false
 }
 
+async fn wait_chat(app: &AppHandle, tab_id: &str, secs: u64) -> bool {
+    for _ in 0..(secs * 10) {
+        {
+            let state = app.state::<AppState>();
+            if crate::chat::chat_info_for_tab(&state, tab_id).is_some() {
+                return true;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+fn tab_view(app: &AppState, tab_id: &str) -> String {
+    let st = load_state_file(&app.state_path());
+    st.get("tabs")
+        .and_then(|v| v.as_array())
+        .and_then(|tabs| {
+            tabs.iter()
+                .find(|t| t.get("id").and_then(Value::as_str) == Some(tab_id))
+        })
+        .and_then(|t| t.get("view").and_then(Value::as_str))
+        .unwrap_or("terminal")
+        .to_string()
+}
+
 fn tab_exists(app: &AppState, tab_id: &str) -> bool {
     let st = load_state_file(&app.state_path());
     st.get("tabs")
@@ -578,18 +604,24 @@ async fn tab_start(State(app): State<AppHandle>, AxumPath(id): AxumPath<String>,
         Ok(d) => d,
         Err(res) => return res,
     };
-    {
+    let view = {
         let state = app.state::<AppState>();
         if !tab_exists(&state, &id) {
             return api_error(StatusCode::NOT_FOUND, "Tab neexistuje.");
         }
-    }
+        tab_view(&state, &id)
+    };
     let _ = app.emit("remote-open-tab", json!({ "tabId": id }));
     {
         let state = app.state::<AppState>();
         remote::log(&state, &format!("telefón {} spúšťa tab {id}", device.name));
     }
-    let running = wait_running(&app, &id, 15).await;
+    // chat nemá PTY — čaká sa na jeho proces, inak by telefón otvoril mŕtvu obrazovku
+    let running = if view == "chat" {
+        wait_chat(&app, &id, 15).await
+    } else {
+        wait_running(&app, &id, 15).await
+    };
     if !running {
         return api_error(StatusCode::GATEWAY_TIMEOUT, "Session sa nespustila (Mac neodpovedal).");
     }

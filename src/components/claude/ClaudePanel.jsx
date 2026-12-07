@@ -604,6 +604,7 @@ export default function ClaudePanel({ isVisible }) {
                 onActivate={select}
                 restoreSessions={settings.restoreSessions}
                 forceResume={switchedRef.current.has(t.id)}
+                remoteRun={remoteRun[t.id] || 0}
                 onRuntime={onRuntime}
                 onSessionId={onSessionId}
                 registerApi={registerApi}

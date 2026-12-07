@@ -37,6 +37,7 @@ export default function ChatView({
   onActivate,
   restoreSessions,
   forceResume = false,
+  remoteRun = 0,
   onRuntime,
   onSessionId,
   registerApi,
@@ -108,6 +109,8 @@ export default function ChatView({
   }, []);
 
   const start = useCallback(async () => {
+    // dva efekty (aktivácia + telefón) nesmú spustiť dva procesy na tú istú session
+    if (phaseRef.current === 'starting' || phaseRef.current === 'running') return;
     const t = tabRef.current;
     setError(null);
     setExitCode(null);
@@ -158,6 +161,18 @@ export default function ChatView({
   useEffect(() => {
     if (shown && !activated) setActivated(true);
   }, [shown, activated]);
+
+  // Telefón otvoril chat → spusti ho aj na Macu, aj keď tab nie je práve viditeľný.
+  useEffect(() => {
+    if (!remoteRun) return;
+    if (!activated) {
+      setActivated(true);
+      return;
+    }
+    const p = phaseRef.current;
+    if (p !== 'starting' && p !== 'running') startRef.current?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteRun]);
 
   useEffect(() => {
     if (!activated) return undefined;

@@ -18,6 +18,8 @@ import {
  */
 export default function ChatScreen({ tab, onBack }) {
   const [chat, setChat] = useState(initialChat);
+  const [chatId, setChatId] = useState(tab.chatId || null);
+  const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState(tab.chatId ? 'connecting' : 'stopped'); // connecting | live | closed | stopped
   const [error, setError] = useState(null);
   const [text, setText] = useState('');
@@ -33,6 +35,7 @@ export default function ChatScreen({ tab, onBack }) {
   const rafRef = useRef(0);
   const historyRef = useRef(false); // história už aplikovaná
   const bufferedRef = useRef([]); // udalosti, ktoré prišli skôr než história
+  const retryCountRef = useRef(0); // koľko raz za sebou sa socket zavrel
 
   // udalosti chodia po desiatkach za sekundu → spracuj ich raz za snímku
   const queue = useCallback((ev) => {
@@ -50,6 +53,52 @@ export default function ChatScreen({ tab, onBack }) {
   useEffect(() => () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
   }, []);
+
+  // Chat sa po reštarte appky mení (nový chatId); otvorená obrazovka ho musí dohnať.
+  useEffect(() => {
+    setChatId(tab.chatId || null);
+  }, [tab.chatId]);
+
+  // nový chat = nová séria pokusov
+  useEffect(() => {
+    retryCountRef.current = 0;
+  }, [chatId]);
+
+  const refreshChat = useCallback(async () => {
+    try {
+      const d = await api.getTabs();
+      const t = (Array.isArray(d?.tabs) ? d.tabs : []).find((x) => x.id === tab.id);
+      const id = t?.chatId || null;
+      setChatId(id);
+      return id;
+    } catch {
+      // offline — skúsi sa po ďalšom zatvorení socketu
+      return null;
+    }
+  }, [tab.id]);
+
+  // Chat sa na Macu spúšťa až po otvorení tabu — chvíľu to trvá. Kým nemáme
+  // chatId, skúšaj to (po `startTab` aj po reštarte appky).
+  useEffect(() => {
+    if (chatId) return undefined;
+    let alive = true;
+    let tries = 0;
+    let timer = null;
+    const tick = async () => {
+      if (!alive) return;
+      const id = await refreshChat();
+      if (!alive || id) return;
+      tries += 1;
+      // prvé pokusy rýchlo (chat sa práve spúšťa), potom pomaly — obrazovka
+      // sa tak zotaví, aj keď chat na Macu spustia až neskôr
+      timer = setTimeout(tick, tries < 10 ? 1500 : 5000);
+    };
+    tick();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [chatId, retry, refreshChat]);
 
   // história — aj keď chat práve nebeží (z prepisu session). Udalosti, ktoré prišli
   // počas načítavania, sa buffrujú a aplikujú až za históriou, inak by sa história zahodila.
@@ -77,14 +126,23 @@ export default function ChatScreen({ tab, onBack }) {
     };
   }, [tab.id]);
 
-  // živé udalosti z bežiaceho chatu
+  // živé udalosti z bežiaceho chatu; po reštarte appky sa chatId zmení → dožeň ho
   useEffect(() => {
-    if (!tab.chatId) return undefined;
+    if (!chatId) {
+      setStatus('stopped');
+      return undefined;
+    }
     let alive = true;
-    const ws = new WebSocket(api.wsUrl(api.chatWsPath(tab.chatId)));
+    let retryTimer = null;
+    setStatus((s) => (s === 'live' ? s : 'connecting'));
+    const ws = new WebSocket(api.wsUrl(api.chatWsPath(chatId)));
     wsRef.current = ws;
     ws.onopen = () => {
-      if (alive) setStatus('live');
+      if (alive) {
+        retryCountRef.current = 0;
+        setStatus('live');
+        setError(null);
+      }
     };
     ws.onmessage = (e) => {
       if (!alive) return;
@@ -98,13 +156,27 @@ export default function ChatScreen({ tab, onBack }) {
       }
     };
     ws.onclose = () => {
-      if (alive) setStatus('closed');
+      if (!alive) return;
+      // offline: neopakuj donekonečna — po piatich pokusoch to vzdaj
+      if (retryCountRef.current >= 5) {
+        setStatus('stopped');
+        return;
+      }
+      const delay = Math.min(1800 * 2 ** retryCountRef.current, 15000);
+      retryCountRef.current += 1;
+      setStatus('closed');
+      retryTimer = setTimeout(async () => {
+        if (!alive) return;
+        await refreshChat();
+        if (alive) setRetry((n) => n + 1);
+      }, delay);
     };
     ws.onerror = () => {
       if (alive) setError('Spojenie sa prerušilo.');
     };
     return () => {
       alive = false;
+      if (retryTimer) clearTimeout(retryTimer);
       wsRef.current = null;
       try {
         ws.close();
@@ -112,7 +184,7 @@ export default function ChatScreen({ tab, onBack }) {
         // už zavreté
       }
     };
-  }, [tab.chatId, queue]);
+  }, [chatId, retry, queue, refreshChat]);
 
   // rolovanie: nové správy ťahajú dole, len keď je používateľ dole
   const onScroll = () => {
