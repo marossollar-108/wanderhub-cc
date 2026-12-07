@@ -255,6 +255,24 @@ export function mixHex(a, b, t) {
   return toHex(ca.map((v, i) => v + (cb[i] - v) * k));
 }
 
+/** Predvolené farby diffu v chate (pozadie má alfa kanál). */
+const CHAT_DIFF_DEFAULTS = {
+  light: { addBg: '#2ea04329', addText: '#1a7f37', delBg: '#f8514924', delText: '#cf222e' },
+  dark: { addBg: '#2ea04338', addText: '#7ee2a0', delBg: '#f8514933', delText: '#ff9a94' },
+};
+
+/** Farby diffu v chate: `theme.chatDiff`, inak predvolené podľa svetlosti témy. */
+export function chatDiffColors(theme) {
+  const fallback = CHAT_DIFF_DEFAULTS[theme && theme.appearance === 'light' ? 'light' : 'dark'];
+  const c = (theme && theme.chatDiff) || {};
+  return {
+    addBg: c.addBg || fallback.addBg,
+    addText: c.addText || fallback.addText,
+    delBg: c.delBg || fallback.delBg,
+    delText: c.delText || fallback.delText,
+  };
+}
+
 /**
  * Téma terminálu → CSS premenné pre chatový pohľad. Chat nemá mriežku znakov, preto
  * z témy preberá pozadie a text, plochy a okraje dopočíta zmiešaním; akcent je modrá témy.
@@ -264,6 +282,7 @@ export function chatThemeVars(theme) {
   const bg = colors.background || '#ffffff';
   const fg = colors.foreground || '#1a1a1a';
   const accent = colors.blue || colors.cursor || '#0969da';
+  const diff = chatDiffColors(theme);
   return {
     '--bg': bg,
     '--text': fg,
@@ -274,6 +293,10 @@ export function chatThemeVars(theme) {
     '--accent': accent,
     '--accent-text': readableText(accent) || '#ffffff',
     '--danger': colors.red || '#c4001f',
+    '--chat-add': diff.addBg,
+    '--chat-add-text': diff.addText,
+    '--chat-del': diff.delBg,
+    '--chat-del-text': diff.delText,
   };
 }
 

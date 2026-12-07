@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_THEMES, resolveTabTheme, resolveChatTheme, chatThemeVars, mixHex, sessionColorHex } from './themes.js';
+import { BUILTIN_THEMES, resolveTabTheme, resolveChatTheme, chatDiffColors, chatThemeVars, mixHex, sessionColorHex } from './themes.js';
 
 const custom = { id: 'my-1', name: 'Moja', builtin: false, appearance: 'dark', colors: { background: '#000' } };
 const state = (global) => ({ terminalThemes: [custom], settings: { terminalThemeId: global } });
@@ -41,6 +41,29 @@ test('chatThemeVars preberie pozadie, text a akcent témy', () => {
   assert.equal(v['--accent-text'], '#000000');
   const light = BUILTIN_THEMES.find((t) => t.id === 'wh-light');
   assert.equal(chatThemeVars(light)['--bg'], '#FFFFFF');
+});
+
+test('farby diffu v chate: z témy alebo predvolené podľa svetlosti', () => {
+  const light = BUILTIN_THEMES.find((t) => t.id === 'wh-light');
+  const v = chatThemeVars(light);
+  assert.equal(v['--chat-add'], '#2ea04329');
+  assert.equal(v['--chat-add-text'], '#1a7f37');
+  assert.equal(v['--chat-del'], '#f8514924');
+  const dark = BUILTIN_THEMES.find((t) => t.id === 'wh-dark');
+  assert.equal(chatThemeVars(dark)['--chat-del-text'], '#ff9a94');
+
+  const custom = {
+    ...light,
+    chatDiff: { addBg: '#11223344', addText: '#aabbcc', delBg: '#44556677', delText: '#ddeeff' },
+  };
+  const c = chatThemeVars(custom);
+  assert.equal(c['--chat-add'], '#11223344');
+  assert.equal(c['--chat-add-text'], '#aabbcc');
+  assert.equal(c['--chat-del'], '#44556677');
+  assert.equal(c['--chat-del-text'], '#ddeeff');
+  // chýbajúce kľúče doplní predvolená, zvyšok ostane z témy
+  assert.equal(chatDiffColors({ ...light, chatDiff: { addText: '#abcabc' } }).addText, '#abcabc');
+  assert.equal(chatDiffColors({ ...light, chatDiff: { addText: '#abcabc' } }).delText, '#cf222e');
 });
 
 test('farba /color sa berie z ANSI palety témy', () => {

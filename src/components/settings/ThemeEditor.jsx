@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import ColorField from './ColorField.jsx';
 import NumberField from './NumberField.jsx';
-import { COLOR_GROUPS, FONT_CHOICES } from './themeUtils.js';
+import { CHAT_DIFF_KEYS, COLOR_GROUPS, FONT_CHOICES } from './themeUtils.js';
+import { chatDiffColors } from '../../terminal/themes.js';
 import { patchTheme } from './stateActions.js';
 
 const CURSOR_STYLES = [
@@ -20,6 +21,10 @@ export default function ThemeEditor({ theme }) {
   const set = (partial) => patchTheme(id, (t) => ({ ...t, ...partial }));
   const setFont = (partial) => patchTheme(id, (t) => ({ ...t, font: { ...t.font, ...partial } }));
   const setColor = (key, value) => patchTheme(id, (t) => ({ ...t, colors: { ...t.colors, [key]: value } }));
+  // ukladá sa len zmenený kľúč; zvyšok ďalej dopočíta `chatDiffColors` podľa vzhľadu
+  const setChatColor = (key, value) =>
+    patchTheme(id, (t) => ({ ...t, chatDiff: { ...(t.chatDiff || {}), [key]: value } }));
+  const diff = chatDiffColors(theme);
 
   const onFontSelect = (e) => {
     const v = e.target.value;
@@ -59,6 +64,22 @@ export default function ThemeEditor({ theme }) {
           </div>
         </div>
       ))}
+
+      <div className="st-colorgroup">
+        <h4 className="st-h4">Farby diffu v chate</h4>
+        <div className="st-colorgrid">
+          {CHAT_DIFF_KEYS.map(([key, label]) => (
+            <ColorField
+              key={key}
+              colorKey={key}
+              label={label}
+              value={diff[key]}
+              onChange={(v) => setChatColor(key, v)}
+            />
+          ))}
+        </div>
+        <p className="st-hint">Používa ich chat pri karte Edit — zvýraznenie pridaných a odobraných riadkov.</p>
+      </div>
 
       <h4 className="st-h4">Písmo</h4>
       <div className="st-grid2">

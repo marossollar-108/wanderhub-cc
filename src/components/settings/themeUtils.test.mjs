@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILTIN_THEMES } from '../../terminal/themes.js';
-import { COLOR_PROFILE_KIND, exportColorProfile, parseColorProfile } from './themeUtils.js';
+import { COLOR_PROFILE_KIND, exportColorProfile, normalizeTheme, parseColorProfile } from './themeUtils.js';
 
 const base = BUILTIN_THEMES.find((t) => t.id === 'wh-dark');
 const builtinDefault = BUILTIN_THEMES.find((t) => t.id !== 'wh-dark').id;
@@ -66,6 +66,21 @@ test('neplatná téma v profile sa odmietne s menom', () => {
   const res = parseColorProfile(text);
   assert.match(res.error, /„Zlá“/);
   assert.match(res.error, /Chýba farba/);
+});
+
+test('farby diffu v chate prejdú importom, chýbajúce sa doplnia', () => {
+  const raw = { ...base, name: 'Chat', chatDiff: { addBg: '#11223344', addText: '#aabbcc' } };
+  const res = normalizeTheme(raw, 'x');
+  assert.equal(res.error, undefined);
+  assert.equal(res.theme.chatDiff.addBg, '#11223344');
+  assert.equal(res.theme.chatDiff.addText, '#aabbcc');
+  assert.equal(res.theme.chatDiff.delBg, undefined);
+
+  const bad = normalizeTheme({ ...raw, chatDiff: { addBg: 'modrá' } }, 'x');
+  assert.match(bad.error, /chatDiff\.addBg/);
+  assert.match(normalizeTheme({ ...raw, chatDiff: [] }, 'z').error, /chatDiff/);
+  const noDiff = normalizeTheme({ ...base, name: 'Bez diffu' }, 'y');
+  assert.equal(noDiff.theme.chatDiff, undefined);
 });
 
 test('cudzí alebo pokazený JSON sa neimportuje', () => {

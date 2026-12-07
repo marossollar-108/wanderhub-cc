@@ -309,7 +309,9 @@ Tvar témy (`src/terminal/themes.js`):
   colors: { background, foreground, cursor, cursorAccent, selectionBackground,
             black, red, green, yellow, blue, magenta, cyan, white,
             brightBlack, brightRed, brightGreen, brightYellow,
-            brightBlue, brightMagenta, brightCyan, brightWhite } }
+            brightBlue, brightMagenta, brightCyan, brightWhite },
+  // voliteľné; pozadie vie alfa (#RRGGBBAA), chýbajúce kľúče = predvolené podľa appearance
+  chatDiff: { addBg, addText, delBg, delText } }
 ```
 Vstavané: `wh-light` (WanderHUB Light), `wh-dark` (WanderHUB Dark), `tokyo-night`,
 `catppuccin-mocha`, `github-dark`, `dracula`, `solarized-light`, `homebrew` (profil
@@ -414,8 +416,9 @@ Udalosti na `window` medzi App a Claude panelom:
 
 ### Nastavenia
 - **Vzhľad:** téma appky; výber témy terminálu so **živým náhľadom** (malý xterm so
-  `SAMPLE_ANSI`); editor vlastnej témy (farby cez color picker, font, veľkosť, výška
-  riadku, rozostup, padding, kurzor); duplikovať vstavanú, premenovať, zmazať,
+  `SAMPLE_ANSI`); editor vlastnej témy (farby cez color picker, **farby diffu v chate**
+  — `chatDiff.addBg/addText/delBg/delText`, font, veľkosť, výška riadku, rozostup,
+  padding, kurzor); duplikovať vstavanú, premenovať, zmazať,
   export/import JSON jednej témy aj celého profilu farieb medzi klonmi (vlastné témy,
   predvolená téma, priradenie priečinkov, svetlá/tmavá téma appky).
 - **GitHub / Vývoj:** login účtu, zoznam repozitárov s color pickerom (farby v sheete),

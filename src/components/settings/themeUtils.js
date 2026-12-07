@@ -42,6 +42,14 @@ export const COLOR_GROUPS = [
 
 export const COLOR_KEYS = COLOR_GROUPS.flatMap((g) => g.keys.map(([k]) => k));
 
+/** Farby diffu v chate — nie sú súčasťou ANSI palety terminálu. Pozadie vie alfa. */
+export const CHAT_DIFF_KEYS = [
+  ['addBg', 'Pozadie pridaného'],
+  ['addText', 'Text pridaného'],
+  ['delBg', 'Pozadie odobraného'],
+  ['delText', 'Text odobraného'],
+];
+
 export const FONT_CHOICES = [
   { id: 'jetbrains', label: 'JetBrains Mono (vstavaný)', family: '"JetBrains Mono", "SF Mono", Menlo, monospace' },
   { id: 'sfmono', label: 'SF Mono', family: '"SF Mono", Menlo, monospace' },
@@ -55,9 +63,16 @@ export const FONT_CHOICES = [
 const HEX6 = /^#[0-9a-fA-F]{6}$/;
 const HEX8 = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
 
+const ALPHA_KEYS = new Set(['selectionBackground', 'addBg', 'delBg']);
+
+/** Pozadie výberu a diffu v chate vie aj priehľadnosť (#RRGGBBAA). */
+export function allowsAlpha(key) {
+  return ALPHA_KEYS.has(key);
+}
+
 export function isValidHex(key, value) {
   if (typeof value !== 'string') return false;
-  return (key === 'selectionBackground' ? HEX8 : HEX6).test(value);
+  return (allowsAlpha(key) ? HEX8 : HEX6).test(value);
 }
 
 /** „abc123“ → „#abc123“; ostatné nechá tak. */
@@ -108,6 +123,24 @@ export function normalizeTheme(raw, id) {
     }
     colors[key] = v;
   }
+  // voliteľné farby diffu v chate; chýbajúce kľúče doplní `chatDiffColors`
+  let chatDiff;
+  if (raw.chatDiff !== undefined) {
+    if (!raw.chatDiff || typeof raw.chatDiff !== 'object' || Array.isArray(raw.chatDiff)) {
+      return { error: '„chatDiff“ musí byť objekt.' };
+    }
+    chatDiff = {};
+    for (const [key] of CHAT_DIFF_KEYS) {
+      const v = raw.chatDiff[key];
+      if (v === undefined) continue;
+      if (!isValidHex(key, v)) {
+        return {
+          error: `Farba „chatDiff.${key}“ nie je platný hex (${key.endsWith('Bg') ? '#RRGGBB alebo #RRGGBBAA' : '#RRGGBB'}).`,
+        };
+      }
+      chatDiff[key] = v;
+    }
+  }
   const base = BUILTIN_THEMES.find((t) => t.id === 'wh-dark').font;
   const f = raw.font && typeof raw.font === 'object' ? raw.font : {};
   const font = {
@@ -129,6 +162,7 @@ export function normalizeTheme(raw, id) {
       cursorStyle: ['bar', 'block', 'underline'].includes(raw.cursorStyle) ? raw.cursorStyle : 'bar',
       cursorBlink: typeof raw.cursorBlink === 'boolean' ? raw.cursorBlink : true,
       colors,
+      ...(chatDiff && Object.keys(chatDiff).length ? { chatDiff } : {}),
     },
   };
 }

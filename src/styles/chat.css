@@ -1,5 +1,7 @@
 /* Chatový pohľad tabu (ChatView.jsx). Farby z tokenov appky (global.css), svetlá aj tmavá téma. */
 
+/* Pre témy je autoritatívny `chatDiffColors` v themes.js; tieto hodnoty sú
+   záložné pre chat bez témy a musia sa s ním zhodovať. */
 .chat-wrap {
   display: flex;
   flex-direction: column;

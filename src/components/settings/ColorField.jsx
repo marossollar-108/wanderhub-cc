@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { isValidHex, withHash } from './themeUtils.js';
+import { allowsAlpha, isValidHex, withHash } from './themeUtils.js';
 
-/** Farba: color picker + hex pole. `colorKey` určuje, či je povolená aj alfa (selectionBackground). */
+/** Farba: color picker + hex pole. Alfa povoľuje `allowsAlpha` (výber a pozadia diffu v chate). */
 export default function ColorField({ label, colorKey, value, onChange }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
 
-  const allowAlpha = colorKey === 'selectionBackground';
+  const allowAlpha = allowsAlpha(colorKey);
 
   const onText = (e) => {
     const text = e.target.value;
