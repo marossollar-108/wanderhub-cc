@@ -7,7 +7,7 @@ import { relativeTime, repoColor } from '../claude/githubNews.js';
 /** Nastavenia Vývoj: GitHub login a farby repozitárov v ľavom sheete. */
 export default function GithubSection() {
   const github = useAppState((s) => s.settings.github) || {};
-  const login = github.login || 'marossollar-108';
+  const login = (github.login || '').trim();
   const colors = github.repoColors || {};
   const [draft, setDraft] = useState(login);
   const [repos, setRepos] = useState(null);
@@ -30,14 +30,15 @@ export default function GithubSection() {
   };
 
   useEffect(() => {
-    load();
+    if (login) load(login);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const saveLogin = () => {
-    const value = draft.trim() || 'marossollar-108';
+    const value = draft.trim();
     setDraft(value);
     setGithubSetting('login', value);
+    return value;
   };
 
   const setColor = (fullName, color) => setGithubSetting('repoColors', { ...colors, [fullName]: color });
@@ -66,11 +67,12 @@ export default function GithubSection() {
               spellCheck={false}
               onChange={(e) => setDraft(e.target.value)}
               onBlur={saveLogin}
+              placeholder="tvoj-login"
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  saveLogin();
-                  load(draft.trim() || 'marossollar-108');
+                  const value = saveLogin();
+                  if (value) load(value);
                 }
               }}
             />
@@ -78,10 +80,10 @@ export default function GithubSection() {
               type="button"
               className="st-btn"
               onClick={() => {
-                saveLogin();
-                load(draft.trim() || 'marossollar-108');
+                const value = saveLogin();
+                if (value) load(value);
               }}
-              disabled={loading}
+              disabled={loading || !draft.trim()}
             >
               {loading ? 'Načítavam…' : 'Načítať repozitáre'}
             </button>

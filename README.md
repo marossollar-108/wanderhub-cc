@@ -255,9 +255,8 @@ prepínače Claude Code alebo menu na výber projektu.
 - Skripty sú **spoločné pre macOS aj Linux** (cesty cez `$HOME`, PATH podľa systému).
   Keď ich držíš v gite, zmenu spravíš raz a na druhom stroji stačí `git pull`.
 - Beží pod účtom danej appky. V klone s vlastným predplatným teda skript používa jeho prihlásenie.
-- Priečinok so skriptmi: **Nastavenia → Všeobecné → „Priečinok so spúšťačmi“**.
-  Pole môže byť predvyplnené cestou, ktorá na tvojom počítači nie je. Prepíš ju na priečinok
-  so svojimi skriptmi, napríklad `~/my-launchers/`. „Skontrolovať“ ukáže, čo našiel.
+- Priečinok so skriptmi: **Nastavenia → Všeobecné → „Priečinok so spúšťačmi“**
+  (predvolene `~/my-launchers`). „Skontrolovať“ ukáže, čo našiel.
 
 **Nový spúšťač** = ľubovoľný `.sh` v tom priečinku, ktorý má medzi prvými 40 riadkami:
 

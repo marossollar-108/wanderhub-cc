@@ -53,7 +53,7 @@ fn smoke_launcher(home: &std::path::Path) {
     for (k, v) in &env {
         cmd.env(k, v);
     }
-    cmd.args(shell::launcher_argv(&script.to_string_lossy(), &["teatro-cinema".to_string(), "dva".to_string()]));
+    cmd.args(shell::launcher_argv(&script.to_string_lossy(), &["my-project".to_string(), "dva".to_string()]));
     cmd.cwd(home);
     let pair = native_pty_system()
         .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
@@ -74,6 +74,6 @@ fn smoke_launcher(home: &std::path::Path) {
     println!("výstup: {text}\nkód: {code}");
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(code, 0);
-    assert!(text.contains("LAUNCHER_OK teatro-cinema dva cfg=/tmp/cfg-x key=none whcc=none"), "zlý výstup: {text}");
+    assert!(text.contains("LAUNCHER_OK my-project dva cfg=/tmp/cfg-x key=none whcc=none"), "zlý výstup: {text}");
     println!("SMOKE LAUNCHER OK");
 }

@@ -3,35 +3,35 @@ import assert from 'node:assert/strict';
 import { launcherTabLabel, launcherTab, withFolderTheme, folderThemeFor } from './tabLogic.js';
 
 test('label spúšťača: meno, prípadne s argumentmi', () => {
-  assert.equal(launcherTabLabel('KOMPAS', ''), 'KOMPAS');
-  assert.equal(launcherTabLabel('KOMPAS', undefined), 'KOMPAS');
-  assert.equal(launcherTabLabel('universal', '  ocean   lamatax '), 'universal ocean lamatax');
+  assert.equal(launcherTabLabel('my-project', ''), 'my-project');
+  assert.equal(launcherTabLabel('my-project', undefined), 'my-project');
+  assert.equal(launcherTabLabel('work', '  docs   api '), 'work docs api');
 });
 
 test('tab zo spúšťača', () => {
-  const t = launcherTab('t1', { id: 'kompas', name: 'KOMPAS', color: '#EB002F' }, ' nova ');
-  assert.equal(t.label, 'KOMPAS nova');
-  assert.equal(t.color, '#EB002F');
-  assert.equal(t.launcher, 'kompas');
-  assert.equal(t.launcherArgs, 'nova');
+  const t = launcherTab('t1', { id: 'work', name: 'my-project', color: '#7AA2F7' }, ' docs ');
+  assert.equal(t.label, 'my-project docs');
+  assert.equal(t.color, '#7AA2F7');
+  assert.equal(t.launcher, 'work');
+  assert.equal(t.launcherArgs, 'docs');
   assert.equal(t.folder, '');
   assert.equal(t.sessionId, null);
   assert.equal(launcherTab('t2', { id: 'x', name: 'X' }, '').color, null);
 });
 
 test('téma okna zapamätaná pre priečinok', () => {
-  const m = withFolderTheme({ KOMPAS: 'dracula' }, 'KOMPAS', 'homebrew');
-  assert.deepEqual(m, { KOMPAS: 'homebrew' });
-  assert.deepEqual(withFolderTheme(m, '', 'wh-light'), { KOMPAS: 'homebrew', '': 'wh-light' });
-  assert.deepEqual(withFolderTheme(m, 'KOMPAS', null), {});
+  const m = withFolderTheme({ 'my-project': 'dracula' }, 'my-project', 'homebrew');
+  assert.deepEqual(m, { 'my-project': 'homebrew' });
+  assert.deepEqual(withFolderTheme(m, '', 'wh-light'), { 'my-project': 'homebrew', '': 'wh-light' });
+  assert.deepEqual(withFolderTheme(m, 'my-project', null), {});
   assert.deepEqual(withFolderTheme(undefined, 'x', 'dracula'), { x: 'dracula' });
 });
 
 test('zapamätaná téma priečinka platí len, kým téma existuje', () => {
   const themes = [{ id: 'homebrew' }, { id: 'wh-dark' }];
-  assert.equal(folderThemeFor({ KOMPAS: 'homebrew' }, 'KOMPAS', themes), 'homebrew');
-  assert.equal(folderThemeFor({ KOMPAS: 'zmazana' }, 'KOMPAS', themes), null);
-  assert.equal(folderThemeFor({}, 'KOMPAS', themes), null);
+  assert.equal(folderThemeFor({ 'my-project': 'homebrew' }, 'my-project', themes), 'homebrew');
+  assert.equal(folderThemeFor({ 'my-project': 'zmazana' }, 'my-project', themes), null);
+  assert.equal(folderThemeFor({}, 'my-project', themes), null);
   assert.equal(folderThemeFor(undefined, '', themes), null);
 });
 
@@ -158,6 +158,6 @@ test('chatový pohľad len pre bežnú Claude session', async () => {
   assert.equal(canChat({ kind: 'login' }), false);
   assert.equal(canChat({ kind: 'shell' }), false);
   assert.equal(canChat({ kind: 'browser' }), false);
-  assert.equal(canChat({ launcher: 'kompas' }), false);
+  assert.equal(canChat({ launcher: 'work' }), false);
   assert.equal(canChat(null), false);
 });

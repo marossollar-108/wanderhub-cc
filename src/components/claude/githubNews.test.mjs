@@ -22,7 +22,7 @@ test('farba repozitára: nastavená alebo stabilná z palety', () => {
   assert.equal(repoColor('a/b', { 'a/b': '#123456' }), '#123456');
   assert.equal(repoColor('a/b', {}), repoColor('a/b', {}));
   assert.match(repoColor('a/b', {}), /^#[0-9A-F]{6}$/i);
-  assert.equal(shortRepo('marossollar-108/wanderhub-cc'), 'wanderhub-cc');
+  assert.equal(shortRepo('my-user/my-project'), 'my-project');
 });
 
 test('commity sa zoskupia po dňoch', () => {

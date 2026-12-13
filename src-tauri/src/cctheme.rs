@@ -55,7 +55,7 @@ pub fn pick(user_theme: Option<&str>, custom: impl Fn(&str) -> Option<Custom>, a
     }
     if let Some(name) = theme.strip_prefix("custom:") {
         if let Some(c) = custom(name) {
-            // svetlý základ s takmer bielym tlmeným textom (napr. custom:lamaon pre tmavé
+            // svetlý základ s takmer bielym tlmeným textom (napr. custom:pale pre tmavé
             // pozadie) by na svetlom okne mal neviditeľné časy, hinty aj recap
             let unreadable = window_light && c.faint_too_light;
             if c.base.starts_with("light") == window_light && !unreadable {
@@ -130,8 +130,8 @@ mod tests {
     #[test]
     fn vlastna_svetla_tema_v_tmavom_okne() {
         let b = custom("light", false);
-        assert_eq!(pick(Some("custom:lamaon"), b, "dark"), Some("dark".into()));
-        assert_eq!(pick(Some("custom:lamaon"), b, "light"), None);
+        assert_eq!(pick(Some("custom:pale"), b, "dark"), Some("dark".into()));
+        assert_eq!(pick(Some("custom:pale"), b, "light"), None);
     }
 
     #[test]
@@ -144,14 +144,14 @@ mod tests {
     #[test]
     fn vlastna_svetla_tema_so_svetlym_tlmenym_textom() {
         // v tmavom okne sa nič nemení, vo svetlom ide vstavaná light
-        assert_eq!(pick(Some("custom:lamaon"), custom("light", true), "dark"), Some("dark".into()));
-        assert_eq!(pick(Some("custom:lamaon"), custom("light", true), "light"), Some("light".into()));
+        assert_eq!(pick(Some("custom:pale"), custom("light", true), "dark"), Some("dark".into()));
+        assert_eq!(pick(Some("custom:pale"), custom("light", true), "light"), Some("light".into()));
     }
 
     #[test]
     fn luminancia_tlmeneho_textu() {
-        assert!(too_light_for_white("#ede7e6")); // custom:lamaon, 1,2:1 na bielej
-        assert!(!too_light_for_white("#5b4a37")); // custom:lamaon-session, 8,9:1
+        assert!(too_light_for_white("#ede7e6")); // custom:pale, 1,2:1 na bielej
+        assert!(!too_light_for_white("#5b4a37")); // tmavší odtieň, 8,9:1
         assert!(!too_light_for_white("#767676")); // hranica ~4,5:1
         assert!(!too_light_for_white("ede7e6"));
         assert!(!too_light_for_white("#ede"));
@@ -179,12 +179,12 @@ mod tests {
     fn obal_cita_nastavenia_a_vlastnu_temu() {
         let t = tmp();
         std::fs::create_dir_all(t.join("themes")).unwrap();
-        std::fs::write(t.join("settings.json"), r#"{"theme":"custom:lamaon"}"#).unwrap();
-        std::fs::write(t.join("themes/lamaon.json"), r#"{"base":"light"}"#).unwrap();
+        std::fs::write(t.join("settings.json"), r#"{"theme":"custom:pale"}"#).unwrap();
+        std::fs::write(t.join("themes/pale.json"), r#"{"base":"light"}"#).unwrap();
         let cj = t.join(".claude.json");
         assert_eq!(for_launch(&t, &cj, "dark"), Some("dark".into()));
         assert_eq!(for_launch(&t, &cj, "light"), None);
-        std::fs::write(t.join("themes/lamaon.json"), r##"{"base":"light","overrides":{"subtle":"#ede7e6"}}"##).unwrap();
+        std::fs::write(t.join("themes/pale.json"), r##"{"base":"light","overrides":{"subtle":"#ede7e6"}}"##).unwrap();
         assert_eq!(for_launch(&t, &cj, "light"), Some("light".into()));
         assert_eq!(for_launch(&t, &cj, "dark"), Some("dark".into()));
     }

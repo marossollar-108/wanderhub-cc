@@ -17,7 +17,7 @@ export function defaultState() {
       restoreSessions: true,
       shareClaudeSetup: true,
       showTemplateBar: true,
-      launchersDir: '~/Documents/GitHub/claudecode-setup/terminal',
+      launchersDir: '~/my-launchers',
       deepseekModel: DEFAULT_DEEPSEEK_MODEL, // len pre režim účtu DeepSeek
       grokModel: DEFAULT_GROK_MODEL, // len pre režim účtu Grok
       // Remote z mobilu: server beží od štartu, port vyberie Rust pri prvom spustení
@@ -30,7 +30,7 @@ export function defaultState() {
       },
       // Vývoj: GitHub prehľad v ľavom sheete; login a farby repozitárov
       github: {
-        login: 'marossollar-108',
+        login: '',
         repoColors: {},
         sheetOpen: false,
       },

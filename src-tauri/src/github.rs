@@ -9,7 +9,6 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_LOGIN: &str = "marossollar-108";
 const CACHE_TTL: Duration = Duration::from_secs(300);
 const PER_PAGE: u32 = 100;
 const MAX_PAGES: u32 = 10;
@@ -20,6 +19,15 @@ fn gh() -> PathBuf {
         .map(PathBuf::from)
         .find(|p| p.exists())
         .unwrap_or_else(|| PathBuf::from("gh"))
+}
+
+fn resolve_login(login: Option<String>) -> Result<String, String> {
+    let login = login.unwrap_or_default();
+    let login = login.trim();
+    if !valid_login(login) {
+        return Err("Zadaj GitHub login v Nastaveniach.".into());
+    }
+    Ok(login.to_string())
 }
 
 fn valid_login(login: &str) -> bool {
@@ -283,7 +291,7 @@ fn now_secs() -> u64 {
 
 #[tauri::command]
 pub async fn github_overview(login: Option<String>) -> Result<Value, String> {
-    let login = login.unwrap_or_else(|| DEFAULT_LOGIN.to_string());
+    let login = resolve_login(login)?;
     tauri::async_runtime::spawn_blocking(move || overview(&login))
         .await
         .map_err(|e| e.to_string())?
@@ -291,7 +299,7 @@ pub async fn github_overview(login: Option<String>) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn github_repo(login: Option<String>, repo: String, page: Option<u32>) -> Result<Value, String> {
-    let login = login.unwrap_or_else(|| DEFAULT_LOGIN.to_string());
+    let login = resolve_login(login)?;
     tauri::async_runtime::spawn_blocking(move || repo_commits(&login, &repo, page.unwrap_or(1)))
         .await
         .map_err(|e| e.to_string())?
@@ -299,7 +307,7 @@ pub async fn github_repo(login: Option<String>, repo: String, page: Option<u32>)
 
 #[tauri::command]
 pub async fn github_search(login: Option<String>, query: String) -> Result<Value, String> {
-    let login = login.unwrap_or_else(|| DEFAULT_LOGIN.to_string());
+    let login = resolve_login(login)?;
     tauri::async_runtime::spawn_blocking(move || search(&login, &query))
         .await
         .map_err(|e| e.to_string())?
@@ -311,10 +319,10 @@ mod tests {
 
     #[test]
     fn login_a_repo_sa_validuju() {
-        assert!(valid_login("marossollar-108"));
+        assert!(valid_login("my-user"));
         assert!(!valid_login(""));
         assert!(!valid_login("a/b"));
-        assert!(valid_repo("marossollar-108/wanderhub-cc"));
+        assert!(valid_repo("my-user/my-project"));
         assert!(!valid_repo("wanderhub-cc"));
         assert!(!valid_repo("a/b/c"));
         assert!(!valid_repo("a b/c"));
@@ -327,7 +335,7 @@ mod tests {
             "html_url": "https://github.com/a/b/commit/abcdef1",
             "commit": {
                 "message": "Fix the footer\n\nLonger explanation.",
-                "author": { "name": "Maros", "date": "2026-12-05T20:00:00Z" }
+                "author": { "name": "Ada", "date": "2026-12-05T20:00:00Z" }
             },
             "repository": { "full_name": "a/b" }
         });
@@ -336,7 +344,7 @@ mod tests {
         assert_eq!(c["body"], "Longer explanation.");
         assert_eq!(c["repo"], "a/b");
         assert_eq!(c["shortSha"], "abcdef1");
-        assert_eq!(c["author"], "Maros");
+        assert_eq!(c["author"], "Ada");
     }
 
     #[test]

@@ -15,10 +15,10 @@ function Marked({ text, query }) {
 /** Ľavý dokovaný sheet „Vývoj“: repozitáre, ich commity a hľadanie naprieč účtom. */
 export default function GithubSheet() {
   const github = useAppState((s) => s.settings.github) || {};
-  const login = github.login || 'marossollar-108';
+  const login = (github.login || '').trim();
   const colors = github.repoColors || {};
   const [overview, setOverview] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean((github.login || '').trim()));
   const [error, setError] = useState(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
@@ -30,6 +30,12 @@ export default function GithubSheet() {
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
+    if (!login) {
+      setLoading(false);
+      setOverview(null);
+      setError(null);
+      return undefined;
+    }
     let alive = true;
     setLoading(true);
     setError(null);
@@ -44,7 +50,7 @@ export default function GithubSheet() {
 
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
+    if (!login || q.length < 2) {
       setResults(null);
       setSearching(false);
       return undefined;
@@ -101,7 +107,7 @@ export default function GithubSheet() {
   };
 
   const q = query.trim();
-  const searchingNow = q.length >= 2;
+  const searchingNow = Boolean(login) && q.length >= 2;
   const commits = searchingNow ? results?.commits || [] : repoData?.commits || [];
   const groups = useMemo(() => groupByDay(commits), [commits]);
   const hasMore = !searchingNow && repoData && repoData.commits.length >= PAGE && repoData.commits.length % PAGE === 0;
@@ -116,7 +122,7 @@ export default function GithubSheet() {
           </button>
         </div>
         <div className="gh-sub">
-          GitHub · {login}
+          {login ? `GitHub · ${login}` : 'GitHub login nie je nastavený'}
           {overview?.totalCommits != null ? ` · ${overview.totalCommits} commitov` : ''}
         </div>
         <input
@@ -129,6 +135,7 @@ export default function GithubSheet() {
       </header>
 
       <div className="gh-scroll">
+        {!login && <div className="gh-note">Login nastav v Nastaveniach → GitHub / Vývoj.</div>}
         {error && <div className="gh-error">{error}</div>}
 
         {searchingNow ? (

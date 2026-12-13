@@ -1,6 +1,6 @@
 //! Aktualizácia z priebežného releasu na GitHube (`linux-latest` / `macos-latest`).
 //!
-//! Repo je súkromné, preto release číta a sťahuje `gh` prihlásené účtom používateľa.
+//! Release číta a sťahuje `gh`. GitHub CLI na to žiada prihlásenie, aj keď je release verejný.
 //! Verzia sa berie z názvu releasu („Linux 0.1.10 (priebežný build)“, viď
 //! `.github/workflows/linux.yml` a `macos.yml`). Po inštalácii sa appka reštartuje.
 //! - Linux: len appka z `.deb` (`/usr/bin/wanderhub-cc`), inštalácia cez `pkexec`

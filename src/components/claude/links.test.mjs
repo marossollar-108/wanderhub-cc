@@ -6,11 +6,11 @@ test('URL a domény z chat odpovede sa otvoria', () => {
   const gh = 'https://github.com/marossollar-108/wanderhub-cc/releases/tag/android-latest';
   assert.equal(hrefFor(gh), gh);
   assert.equal(
-    hrefFor('github.com/ImranR98/Obtainium/releases'),
-    'https://github.com/ImranR98/Obtainium/releases',
+    hrefFor('github.com/example/my-project/releases'),
+    'https://github.com/example/my-project/releases',
   );
-  assert.equal(hrefFor('wanderhub.sollarmed.sk'), 'https://wanderhub.sollarmed.sk');
-  assert.equal(hrefFor('maros.wanderhub.tech'), 'https://maros.wanderhub.tech');
+  assert.equal(hrefFor('remote.example.com'), 'https://remote.example.com');
+  assert.equal(hrefFor('files.example.org'), 'https://files.example.org');
   // koncová bodka patrí vete, nie adrese
   assert.equal(hrefFor('https://x.com.'), 'https://x.com');
   assert.equal(hrefFor('example.com.'), 'https://example.com');
@@ -24,8 +24,8 @@ test('viacúrovňové ccTLD sa nechytia ako kratšia doména', () => {
   assert.equal('example.co.uk'.match(re), null);
   assert.equal('example.com.'.match(re)[0], 'example.com');
   assert.equal(
-    'github.com/ImranR98/Obtainium/releases'.match(re)[0],
-    'github.com/ImranR98/Obtainium/releases',
+    'github.com/example/my-project/releases'.match(re)[0],
+    'github.com/example/my-project/releases',
   );
 });
 
@@ -34,5 +34,5 @@ test('súbory, verzie a veľké hostiteľské mená sa nelinkujú', () => {
   assert.equal(hrefFor('0.1.29'), null);
   assert.equal(hrefFor('WanderHUB CC.app'), null);
   assert.equal(hrefFor('CC.app'), null);
-  assert.equal(bareHref('vpn.sterio.app'), 'https://vpn.sterio.app');
+  assert.equal(bareHref('vpn.example.app'), 'https://vpn.example.app');
 });

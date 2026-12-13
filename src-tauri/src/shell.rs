@@ -598,8 +598,8 @@ mod tests {
         assert!(SCRIPT_LAUNCHER.ends_with("exec /bin/bash \"$@\""));
         let common = SCRIPT.len() - "exec claude \"$@\"".len();
         assert_eq!(SCRIPT[..common], SCRIPT_LAUNCHER[..common]);
-        let a = launcher_argv("/d/kompas.sh", &["a".to_string(), "b".to_string()]);
-        assert_eq!(&a[..5], &["-l", "-c", SCRIPT_LAUNCHER, "launcher", "/d/kompas.sh"]);
+        let a = launcher_argv("/d/work.sh", &["a".to_string(), "b".to_string()]);
+        assert_eq!(&a[..5], &["-l", "-c", SCRIPT_LAUNCHER, "launcher", "/d/work.sh"]);
         assert_eq!(&a[5..], &["a", "b"]);
     }
 

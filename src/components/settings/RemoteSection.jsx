@@ -8,16 +8,6 @@ import { isValidHost, normalizeHost } from '../../hostInput.js';
 
 const REFRESH_MS = 5000;
 
-// Domény pripravené na serveri. Výber sa ukladá do state.json profilu, takže
-// je viazaný na tento počítač a používateľa — iný počítač má svoj vlastný.
-const KNOWN_DOMAINS = [
-  { host: 'wanderhub.sollarmed.sk', note: 'ambulancia' },
-  { host: 'maros.wanderhub.tech', note: 'Maroš' },
-  { host: 'nika.wanderhub.tech', note: 'Dominika' },
-  { host: 'maja.wanderhub.tech', note: 'Majka' },
-  { host: 'maria.wanderhub.tech', note: 'Mária (alias)' },
-];
-
 function dot(ok) {
   return <span className={`rm-dot${ok ? ' ok' : ' bad'}`} aria-hidden="true" />;
 }
@@ -326,28 +316,13 @@ export default function RemoteSection() {
               </button>
             </span>
           ))}
-          {hosts.length === 0 && <span className="st-hint">Zatiaľ žiadna — vyber doménu.</span>}
-        </div>
-        <div className="st-inline">
-          <select
-            className="st-input"
-            aria-label="Pripravené domény"
-            value=""
-            onChange={(e) => addHost(e.target.value)}
-          >
-            <option value="">Vybrať pripravenú doménu…</option>
-            {KNOWN_DOMAINS.filter((d) => !hosts.some((h) => h.toLowerCase() === d.host)).map((d) => (
-              <option key={d.host} value={d.host}>
-                {d.host} — {d.note}
-              </option>
-            ))}
-          </select>
+          {hosts.length === 0 && <span className="st-hint">Zatiaľ žiadna — pridaj svoju doménu.</span>}
         </div>
         <div className="st-inline">
           <input
             className="st-input"
             value={customHost}
-            placeholder="iná.doména.tld"
+            placeholder="remote.example.com"
             spellCheck={false}
             onChange={(e) => setCustomHost(e.target.value)}
             onKeyDown={(e) => {
