@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::profile::expand_tilde;
 
-const DEFAULT_DIR: &str = "~/Documents/GitHub/claudecode-setup/terminal";
+const DEFAULT_DIR: &str = "~/my-launchers";
 const MARKER_LINES: usize = 40;
 const MAX_ARGS: usize = 16;
 const MAX_ARG_LEN: usize = 200;
@@ -117,10 +117,10 @@ mod tests {
 
     #[test]
     fn znacka() {
-        let t = "#!/bin/bash\n# cc-launcher: name=KOMPAS; color=#EB002F; description=produkčná appka, deploy\necho";
+        let t = "#!/bin/bash\n# cc-launcher: name=my-project; color=#7AA2F7; description=krátky popis\necho";
         assert_eq!(
             parse_marker(t),
-            Some(("KOMPAS".into(), Some("#EB002F".into()), Some("produkčná appka, deploy".into())))
+            Some(("my-project".into(), Some("#7AA2F7".into()), Some("krátky popis".into())))
         );
         assert_eq!(parse_marker("# cc-launcher:   name =  A B  ;color=#abcdef"), Some(("A B".into(), Some("#abcdef".into()), None)));
         assert_eq!(parse_marker("# cc-launcher: color=#EB002F"), None);
@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn argumenty() {
-        assert_eq!(split_args("  teatro-cinema \t x\"y $Z ").unwrap(), ["teatro-cinema", "x\"y", "$Z"]);
+        assert_eq!(split_args("  my-project \t x\"y $Z ").unwrap(), ["my-project", "x\"y", "$Z"]);
         assert!(split_args("").unwrap().is_empty());
         assert_eq!(split_args(&"a ".repeat(16)).unwrap().len(), 16);
         assert!(split_args(&"a ".repeat(17)).is_err());

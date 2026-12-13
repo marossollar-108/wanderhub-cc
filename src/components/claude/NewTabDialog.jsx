@@ -218,7 +218,7 @@ export default function NewTabDialog({
               <input
                 autoFocus
                 className="claude-input"
-                placeholder="napr. teatro-cinema, ocean lamatax alebo nova"
+                placeholder="napr. my-project alebo docs api"
                 value={args}
                 spellCheck={false}
                 onChange={(e) => setArgs(e.target.value)}

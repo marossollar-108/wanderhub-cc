@@ -1,16 +1,12 @@
 # WanderHUB CC
 
-Malá desktopová appka pre **macOS a Linux (Ubuntu/GNOME)** **len na Claude Code**: taby so sessionami, témy
-terminálu, šablóny promptov a nastavenia účtu. Nič iné (žiadny bežný terminál,
-konzultácie ani prehliadač ako vo WanderHUB).
+Desktopová appka pre **macOS a Linux** na prácu s **Claude Code**. V jednom okne drží taby so sessionami, témy terminálu, šablóny promptov a nastavenia účtu.
 
-**Jedna appka = jedno predplatné.** Z hlavnej appky si jedným kliknutím vytvoríš
-ďalšie (`CC Firma.app`, `CC Teatro.app`, …). Každá má vlastné prihlásenie, farbu
-v Docku, taby aj PIN a bežia naraz vedľa seba.
+Každá nainštalovaná appka je samostatný profil s vlastným predplatným. Z hlavnej appky si jedným kliknutím vytvoríš ďalšie (`CC Work.app`, …). Majú vlastné prihlásenie, farbu v Docku, taby aj PIN a bežia naraz vedľa seba — jedno predplatné Claude na prácu, druhé na iný účet, alebo klon na DeepSeek či Grok.
 
 - Tauri v2 (Rust) + React 18 + xterm.js 5.5 s WebGL vykresľovaním
-- `.app` má ~7 MB
-- Technický kontrakt (príkazy, dáta, správanie): [`docs/spec.md`](docs/spec.md)
+- hotová `.app` má asi 7 MB
+- technický kontrakt (príkazy, dáta, správanie): [`docs/spec.md`](docs/spec.md)
 
 ---
 
@@ -20,24 +16,33 @@ v Docku, taby aj PIN a bežia naraz vedľa seba.
 
 Appku pre Mac (Apple Silicon aj Intel) builduje **GitHub Actions** pri každom pushi kódu do
 `main` (workflow `.github/workflows/macos.yml`) a nahrá ju do priebežného releasu
-**`macos-latest`**. Netreba Xcode, Node ani Rust, stačí Claude Code CLI a `gh` prihlásené
-GitHub účtom, ktorý má prístup k tomuto repu.
+**`macos-latest`**. Netreba Xcode, Node ani Rust, stačí Claude Code CLI.
+
+Release je verejný. Stiahni zip z
+[Releases → macos-latest](https://github.com/marossollar-108/wanderhub-cc/releases/tag/macos-latest)
+a rozbaľ ho do Applications:
 
 ```bash
-brew install gh          # alebo inštalátor z https://cli.github.com
-gh auth login            # len raz
+curl -fL -o ~/Downloads/WanderHUB.CC_universal.app.zip \
+  https://github.com/marossollar-108/wanderhub-cc/releases/download/macos-latest/WanderHUB.CC_universal.app.zip
 rm -rf "/Applications/WanderHUB CC.app"     # len ak tam už je stará appka
-gh release download macos-latest -R marossollar-108/wanderhub-cc -p '*.zip' --clobber -D ~/Downloads
 ditto -x -k ~/Downloads/WanderHUB.CC_universal.app.zip /Applications
 xattr -cr "/Applications/WanderHUB CC.app"
 open "/Applications/WanderHUB CC.app"
 ```
 
-Ďalšie verzie si appka nájde sama: pri štarte a každých 10 minút pozrie release a ak je
-novší, ukáže lištu **Aktualizovať**. Po kliknutí počká, kým Claude v žiadnom tabe
-nepracuje, potom vymení appku v `/Applications`, nakopíruje
-nový program aj do klonov a reštartuje sa (heslo netreba). macOS sa potom môže raz opýtať
-na prístup ku Keychainu: daj **Vždy povoliť**.
+Ak už máš prihlásené GitHub CLI, ten istý zip stiahne:
+
+```bash
+gh release download macos-latest -R marossollar-108/wanderhub-cc -p '*.zip' --clobber -D ~/Downloads
+```
+
+Ďalšie verzie hľadá appka sama, pri štarte a každých 10 minút. Kontrola volá `gh release view`.
+GitHub CLI na to žiada `gh auth login`. Kým `gh` nie je prihlásené, lišta **Aktualizovať**
+sa neukáže a novú verziu stiahneš ručne, rovnakým `curl` príkazom ako pri inštalácii.
+Po kliknutí na lištu appka počká, kým Claude v žiadnom tabe nepracuje, potom vymení appku
+v `/Applications`, nakopíruje nový program aj do klonov a reštartuje sa (heslo netreba).
+macOS sa potom môže raz opýtať na prístup ku Keychainu: daj **Vždy povoliť**.
 
 ### Build zo zdrojového kódu
 
@@ -55,8 +60,7 @@ na prístup ku Keychainu: daj **Vždy povoliť**.
 #### 2. Stiahnutie a build
 
 ```bash
-cd ~/Documents/GitHub
-git clone git@github.com:marossollar-108/wanderhub-cc.git
+git clone https://github.com/marossollar-108/wanderhub-cc.git
 cd wanderhub-cc
 npm install
 npm run release
@@ -89,34 +93,44 @@ claude --version
 
 ### 2. Stiahnutie a inštalácia
 
-Repo je súkromné, takže na stiahnutie treba `gh` prihlásené tvojím GitHub účtom:
+Release je verejný. Stiahni `.deb` z
+[Releases → linux-latest](https://github.com/marossollar-108/wanderhub-cc/releases/tag/linux-latest):
 
 ```bash
-sudo apt install gh && gh auth login                # len raz
+curl -fL -o WanderHUB.CC_amd64.deb \
+  https://github.com/marossollar-108/wanderhub-cc/releases/download/linux-latest/WanderHUB.CC_amd64.deb
+sudo apt install ./WanderHUB.CC_amd64.deb
+```
+
+Ak už máš prihlásené GitHub CLI:
+
+```bash
 gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.deb' --clobber
 sudo apt install ./WanderHUB.CC_amd64.deb
 ```
 
-Ďalšie verzie si appka nájde sama: pri štarte a každých 10 minút pozrie release a ak je
-novší, ukáže lištu **Aktualizovať**. Po kliknutí počká, kým Claude v žiadnom tabe
-nepracuje, potom sa nainštaluje (heslo do okna) a appka sa reštartuje. Ručne je
-to ten istý príkaz (bez `gh auth login`), spustený v tom istom priečinku, a appku potom
-zavri a znova otvor. Každý build má vyššiu verziu (`0.1.<číslo behu>`),
-takže `apt` ho vždy nainštaluje. Ktorá je nainštalovaná: `dpkg -l wander-hub-cc`.
+Ďalšie verzie hľadá appka sama, pri štarte a každých 10 minút, cez `gh release view`.
+GitHub CLI na to žiada `gh auth login`. Kým `gh` nie je prihlásené, lišta **Aktualizovať**
+sa neukáže. Ručne je to ten istý `curl` a `apt install` ako pri inštalácii; appku potom
+zavri a znova otvor. Po kliknutí na lištu appka počká, kým Claude v žiadnom tabe
+nepracuje, potom sa nainštaluje (heslo do okna) a reštartuje sa. Každý build má vyššiu
+verziu (`0.1.<číslo behu>`), takže `apt` ho vždy nainštaluje. Ktorá je nainštalovaná:
+`dpkg -l wander-hub-cc`.
 
 `apt` doinštaluje aj `xclip` a `wl-clipboard` (Claude Code cez ne číta obrázky zo
 schránky) a písma `fonts-noto-color-emoji` a `fonts-symbola` (bez nich sú namiesto
 emoji a znakov `⎿` štvorčeky). Appku nájdeš v ponuke aplikácií ako **WanderHUB CC**.
 
 Bez inštalácie (AppImage):
+
 ```bash
-gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.AppImage' --clobber
+curl -fL -o WanderHUB.CC_amd64.AppImage \
+  https://github.com/marossollar-108/wanderhub-cc/releases/download/linux-latest/WanderHUB.CC_amd64.AppImage
 chmod +x WanderHUB.CC_amd64.AppImage && ./WanderHUB.CC_amd64.AppImage
 ```
+
 AppImage drž na trvalom mieste (napr. `~/Apps/`). Klony naň ukazujú. Meno súboru je
 bez verzie, takže nová verzia stiahnutá na to isté miesto ho len nahradí.
-
-Release môžeš stiahnuť aj ručne: GitHub → repo → **Releases → linux-latest**.
 
 ### 3. Rozdiely oproti Macu
 
@@ -134,9 +148,9 @@ Release môžeš stiahnuť aj ručne: GitHub → repo → **Releases → linux-l
 
 1. V hlavnej appke: **Nastavenia → Účet a predplatné 🔒**.
 2. Pri prvom otvorení si nastav **PIN** (4–8 číslic). Sekcia sa ním odomyká.
-3. Dole v **„Vytvoriť klon appky“** nechaj typ **Claude** a zadaj meno (napr. `Firma`;
+3. Dole v **„Vytvoriť klon appky“** nechaj typ **Claude** a zadaj meno (napr. `Work`;
    predponu „CC“ nepíš, appka ju pridá sama) a farbu.
-4. Vznikne **`/Applications/CC Firma.app`** s farebnou bodkou na ikone. Klikni „Otvoriť“.
+4. Vznikne **`/Applications/CC Work.app`** s farebnou bodkou na ikone. Klikni „Otvoriť“.
 5. V novej appke: Nastavenia → Účet → **nastav jej vlastný PIN**. Každá appka má svoj.
 6. Režim je už vopred **„Vlastné predplatné“**. Klikni **„Prihlásiť sa“**: otvorí sa tab
    „Prihlásenie“ a prehliadač.
@@ -229,33 +243,27 @@ v Claude Code použiť nedá**. xAI na to ponúka Anthropic-kompatibilný endpoi
 
 ---
 
-## Spúšťače projektov (KOMPAS, chobotniciari, LAMAON, universal…)
+## Spúšťače projektov
 
-Tab môže namiesto holého Claude Code spustiť **tvoj spúšťací skript** z repa
-[`claudecode-setup`](https://github.com/marossollar-108/claudecode-setup) (`terminal/`).
-Skript si spraví všetko sám ako v obyčajnom termináli: `git pull`, farebnú paletu,
-prompt s deploy politikou, `--effort max`, autocompact, napojenie na poslednú
-konverzáciu (`~/.cc-continue.sh`) aj menu výberu projektu.
+Tab môže namiesto holého `claude` spustiť **tvoj shell skript**. Skript si pripraví prostredie
+tak, ako by si ho spustil v termináli: napríklad `git pull`, farebnú paletu, prompt,
+prepínače Claude Code alebo menu na výber projektu.
 
-- **Nový tab → „Spúšťač“** → vyber kartu (KOMPAS, chobotniciari, LAMAON, universal, basic),
-  voliteľne dopíš **argumenty** (napr. `teatro-cinema` alebo `ocean lamatax` pre
-  universal, `nova` pre novú konverzáciu v KOMPASe).
+- **Nový tab → „Spúšťač“** → vyber kartu (napr. `my-project`) a voliteľne dopíš **argumenty**,
+  ktoré skript dostane (napr. `my-project` alebo `docs api`).
 - Tab so spúšťačom má pri mene **▸**. Pravý klik → „Upraviť argumenty…“.
 - Skripty sú **spoločné pre macOS aj Linux** (cesty cez `$HOME`, PATH podľa systému).
-  Zmenu v skripte stačí spraviť raz v `claudecode-setup` a `git pull` na druhom stroji.
+  Keď ich držíš v gite, zmenu spravíš raz a na druhom stroji stačí `git pull`.
 - Beží pod účtom danej appky. V klone s vlastným predplatným teda skript používa jeho prihlásenie.
 - Priečinok so skriptmi: **Nastavenia → Všeobecné → „Priečinok so spúšťačmi“**
-  (predvolene `~/Documents/GitHub/claudecode-setup/terminal`; „Skontrolovať“ ukáže, čo našiel).
-
-**Na Linuxe** si najprv naklonuj repo so skriptmi:
-```bash
-git clone git@github.com:marossollar-108/claudecode-setup.git ~/Documents/GitHub/claudecode-setup
-```
+  (predvolene `~/my-launchers`). „Skontrolovať“ ukáže, čo našiel.
 
 **Nový spúšťač** = ľubovoľný `.sh` v tom priečinku, ktorý má medzi prvými 40 riadkami:
+
 ```bash
 # cc-launcher: name=MôjProjekt; color=#7AA2F7; description=krátky popis
 ```
+
 Bez tohto riadku sa skript v appke neukáže, takže pomocné skripty zostanú skryté.
 
 ---
@@ -320,16 +328,17 @@ inštalácia PWA) je priamo v tej sekcii a v [`docs/spec.md`](docs/spec.md) → 
 ## Aktualizácia
 
 Appky z GitHub releasu (Linux `.deb`, Mac z `macos-latest`) sa aktualizujú samy cez lištu
-**Aktualizovať**, vrátane klonov na Macu. Ručne, pri builde zo zdrojového kódu:
+**Aktualizovať**, keď je na počítači prihlásené `gh` (pozri inštaláciu). Vrátane klonov na Macu.
+Ručne, pri builde zo zdrojového kódu:
 
 ```bash
-cd ~/Documents/GitHub/wanderhub-cc
+cd wanderhub-cc
 git pull
 npm install
 npm run release        # prepíše /Applications/WanderHUB CC.app
 ```
 
-**Klony sa samy neaktualizujú.** Sú to kópie appky z chvíle, keď vznikli.
+**Klony zo zdrojového buildu sa samy neaktualizujú.** Sú to kópie appky z chvíle, keď vznikli.
 **Nevytváraj ich nanovo**: nový klon dostane nové ID a prišiel by o prihlásenie, PIN aj taby.
 Namiesto toho do nich skopíruj nový spustiteľný súbor (profil, meno aj ikona ostanú):
 
@@ -345,8 +354,8 @@ Hlavnú appku aj klony pred tým zatvor (`npm run release` maže a prepisuje
 Keychainu („wanderhub-cc“): daj **Vždy povoliť**. Appka je podpísaná len lokálne
 (ad-hoc), takže každý nový build vyzerá pre Keychain ako iná appka.
 
-**Linux:** appka ponúkne aktualizáciu sama, ručne sú to tie isté príkazy ako pri inštalácii.
-Klony sú len spúšťače nainštalovanej appky, takže sa aktualizujú s ňou.
+**Linux:** appka ponúkne aktualizáciu sama, keď je `gh` prihlásené. Ručne sú to tie isté
+príkazy ako pri inštalácii. Klony sú len spúšťače nainštalovanej appky, takže sa aktualizujú s ňou.
 
 ---
 
@@ -382,7 +391,7 @@ Klony sú len spúšťače nainštalovanej appky, takže sa aktualizujú s ňou.
 | problém | čo s tým |
 |---|---|
 | Tab hneď skončí „Session skončila“ | `zsh -l -c 'claude --version'` v termináli: ak nefunguje, `claude` nie je v PATH login shellu |
-| Cmd+V nevloží obrázok | nahlás to. Záložné riešenie (uloženie do súboru a vloženie cesty) je pripravené v `src/components/claude/pasteImage.js` |
+| Cmd+V nevloží obrázok | otvor issue na GitHube. Záložné riešenie (uloženie do súboru a vloženie cesty) je pripravené v `src/components/claude/pasteImage.js` |
 | Klon sa prihlásil zlým účtom | v klone „Odhlásiť“, v prehliadači sa prepni na správny účet a „Prihlásiť sa“ znova |
 | Zabudnutý PIN | zmaž `.secure.json` daného profilu. PIN sa nastaví nanovo; režim treba zvoliť znova, prihlásenie ostane |
 | „Klonovať sa dá len z nainštalovanej appky“ | klonuj z `/Applications/WanderHUB CC.app`, nie z `npm run tauri dev` |

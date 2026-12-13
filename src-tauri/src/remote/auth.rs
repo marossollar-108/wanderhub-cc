@@ -129,13 +129,13 @@ mod tests {
 
     #[test]
     fn externy_proxy_drzi_host_a_tajomstvo() {
-        let hosts = vec!["wanderhub.sollarmed.sk".to_string()];
-        assert!(external_matches("wanderhub.sollarmed.sk", Some("s3"), &hosts, Some("s3")));
-        assert!(external_matches("Wanderhub.Sollarmed.sk", Some("s3"), &hosts, Some("s3")));
-        assert!(!external_matches("wanderhub.sollarmed.sk", Some("zle"), &hosts, Some("s3")));
+        let hosts = vec!["remote.example.com".to_string()];
+        assert!(external_matches("remote.example.com", Some("s3"), &hosts, Some("s3")));
+        assert!(external_matches("Remote.Example.com", Some("s3"), &hosts, Some("s3")));
+        assert!(!external_matches("remote.example.com", Some("zle"), &hosts, Some("s3")));
         assert!(!external_matches("iny.sk", Some("s3"), &hosts, Some("s3")));
-        assert!(!external_matches("wanderhub.sollarmed.sk", Some(""), &hosts, None));
-        assert!(!external_matches("wanderhub.sollarmed.sk", Some("s3"), &[], Some("s3")));
+        assert!(!external_matches("remote.example.com", Some(""), &hosts, None));
+        assert!(!external_matches("remote.example.com", Some("s3"), &[], Some("s3")));
     }
 
     #[test]

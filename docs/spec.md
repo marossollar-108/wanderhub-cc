@@ -1,17 +1,16 @@
 # WanderHUB CC — špecifikácia v1
 
-Osekaná sestra WanderHUB (`~/Documents/GitHub/wander-hub`): **Claude Code sessiony,
-čistý lokálny terminál, voliteľný chat (prototyp) a nastavenia**. Žiadny Consult, sync,
-logy. Vstavaný prehliadač je hotový na Linuxe (v4); na macOS a Windows je zatiaľ stub.
+**Claude Code sessiony, čistý lokálny terminál, voliteľný chat a nastavenia**.
+Vstavaný prehliadač je hotový na Linuxe (v4); na macOS a Windows je zatiaľ stub.
 
 Jedna nainštalovaná `.app` = jeden **profil** = jedno predplatné (alebo API kľúč,
 alebo DeepSeek, alebo Grok).
-Na jednom Macu beží naraz viac appiek (`WanderHUB CC.app`, `CC Firma.app`, …), každá
+Na jednom Macu beží naraz viac appiek (`WanderHUB CC.app`, `CC Work.app`, …), každá
 s vlastným prihlásením, menom a farbou v Docku.
 
-Rozhodnutia zadávateľky (16. 10. 2026): Tauri v2; samostatná .app na predplatné;
+Rozhodnutia (16. 10. 2026): Tauri v2; samostatná .app na predplatné;
 prihlásenie cez `/login` (`claude auth login`) v izolovanom priečinku; claude sa
-spúšťa **vždy** s `--dangerously-skip-permissions` (ako dnes vo WanderHUB);
+spúšťa **vždy** s `--dangerously-skip-permissions`;
 „templaty“ = farebné témy terminálu **aj** šablóny promptov.
 
 ---
@@ -174,8 +173,8 @@ unset WHCC_GROK_KEY WHCC_GROK_MODEL WHCC_GROK_CONTEXT WHCC_GROK_AUTOCOMPACT
 exec claude "$@"
 ```
 (`unset` až PO načítaní login profilu — keby `.zprofile` exportoval kľúč, nesmie
-prebiť predplatné. `CC_NEW=1` vypne pokračovanie v spúšťačoch: `cc-continue.sh` hľadá
-konverzácie v `~/.claude/projects`, ktoré DeepSeek ani Grok nevidia, a `--continue` by
+prebiť predplatné. `CC_NEW=1` vypne pokračovanie v spúšťačoch: skript, ktorý by hľadal
+konverzácie v `~/.claude/projects`, ich pri DeepSeeku ani Groku neuvidí a `--continue` by
 zlyhal. Vetva `else` čistí smerovanie zdedené z DeepSeek či Grok tabu, aby bežná session
 neodišla na ich servery; vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.)
 
@@ -211,7 +210,7 @@ neodišla na ich servery; vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.)
     `pty.rs`); samotné okno autocompact nezapne. Spúšťače a `login` nie. V režime
     `deepseek` platí 786432 z prológu (návod DeepSeeku), aj pre spúšťače, kým si ho neprepíšu;
     v režime `grok` sa okno berie podľa modelu (393216 / 786432 / 200000).
-  Dôvod: vlastná svetlá téma (napr. `custom:lamaon`, text `#14100C`) je na tmavom okne
+  Dôvod: vlastná svetlá téma (napr. `custom:pale`, text `#14100C`) je na tmavom okne
   nečitateľná. Spúšťače (`launcher`) si tému riešia samy, `login` nič.
 - Druh `login`: args `auth login`, žiadna session.
 - Druh `shell` (čistý lokálny terminál, bez Claude Code): proces = `$SHELL`, ak je to
@@ -373,8 +372,7 @@ Udalosti na `window` medzi App a Claude panelom:
 ### Claude panel
 - Taby: nový (dialóg: hľadanie priečinka z `folders_list`, label, farba, téma okna), premenovanie
   dvojklikom, farba, zatvorenie (potvrdenie, ak beží), ťahanie, **skupiny**
-  (vytvoriť, premenovať, farba, zbaliť, pretiahnuť tab do skupiny). Predloha:
-  `~/Documents/GitHub/wander-hub/src/components/ClaudePanel.jsx`.
+  (vytvoriť, premenovať, farba, zbaliť, pretiahnuť tab do skupiny).
 - **Vedľa seba:** pravý klik na skupinu → „Zobraziť celú skupinu vedľa seba“ / „Zrušiť
   zobrazenie vedľa seba“; pravý klik na tab v skupine → „Zobraziť vedľa seba“ (zapnúť/vypnúť
   jeden tab, pridanie vezme aj aktívny tab skupiny). Keď je aktívny tab v `group.split`,
@@ -436,23 +434,21 @@ Udalosti na `window` medzi App a Claude panelom:
 
 ## Spúšťače (v3, 16. 10. 2026)
 
-Tab môže namiesto holého `claude` spustiť **spúšťací skript** zadávateľky
-(KOMPAS, chobotniciari, LAMAON, universal…). Skripty žijú v repe
-`~/Documents/GitHub/claudecode-setup/terminal/`, sú **spoločné pre macOS aj Linux**
-a samy si robia git pull, palety (OSC 4/10/11/12), prompt, effort a `claude` spúšťajú
-samy (vrátane `--dangerously-skip-permissions` a napojenia cez `~/.cc-continue.sh`).
-Appka ich len spustí — logiku neduplikuje.
+Tab môže namiesto holého `claude` spustiť **tvoj spúšťací skript**.
+Skripty sú **spoločné pre macOS aj Linux** a samy si môžu robiť git pull, palety
+(OSC 4/10/11/12), prompt, effort a `claude` spúšťajú samy
+(vrátane `--dangerously-skip-permissions`). Appka ich len spustí — logiku neduplikuje.
 
-**Značka v skripte** (opt-in; bez nej sa skript v zozname neukáže — pomocné
-`cc-continue.sh`, `cc-okno.sh`, `install.sh` ju nemajú):
+**Značka v skripte** (opt-in; bez nej sa skript v zozname neukáže, takže pomocné
+skripty zostanú skryté):
 ```
-# cc-launcher: name=KOMPAS; color=#EB002F; description=produkčná appka, deploy na PROD
+# cc-launcher: name=my-project; color=#7AA2F7; description=krátky popis
 ```
 Riadok musí byť medzi prvými 40 riadkami. Kľúče `name` (povinný), `color`, `description`.
 
-- Nastavenie `settings.launchersDir` (default `~/Documents/GitHub/claudecode-setup/terminal`).
+- Nastavenie `settings.launchersDir` (default `~/my-launchers`).
 - Tab má navyše `launcher: string | null` (id = názov súboru bez `.sh`) a
-  `launcherArgs: string` (voliteľné argumenty, napr. `teatro-cinema` pre universal).
+  `launcherArgs: string` (voliteľné argumenty, napr. `my-project` alebo `docs api`).
 - Druh spawnu `launcher`: rovnaký prológ ako SCRIPT (unset auth premenných,
   `CLAUDE_CONFIG_DIR`/`ANTHROPIC_API_KEY` podľa režimu účtu), potom
   `exec /bin/bash "<cesta k skriptu>" <args…>` (args rozdelené podľa medzier, bez shellu).
@@ -584,8 +580,8 @@ markdown, karty nástrojov a diffy. Prepína sa per tab (pravý klik na tab → 
 
 ## Vývoj (GitHub)
 
-Sheet „Vývoj“ je prehľad commitov celého účtu `settings.github.login` (default
-`marossollar-108`). Dáta číta Rust cez `gh api` (rovnaká autentifikácia ako update
+Sheet „Vývoj“ je prehľad commitov účtu `settings.github.login` (prázdny, kým ho
+používateľ nezadá v Nastaveniach). Dáta číta Rust cez `gh api` (rovnaká autentifikácia ako update
 lišta), takže netreba vlastný token.
 
 - **Desktop:** prepínač „Vývoj“ v topbare (`settings.github.sheetOpen`) zobrazí sheet
@@ -617,8 +613,8 @@ HTTP (PWA, po overení zariadenia): `GET /api/github/overview`,
 
 Cieľ: z telefónu vidieť zoznam sessionov tejto appky (presne tie taby, ktoré sú na Macu)
 a otvoriť ktorýkoľvek z nich ako plnohodnotný terminál – písať, potvrdzovať, spustiť
-zastavenú session, založiť novú. Zatiaľ jeden používateľ (zadávateľka) a jeden telefón
-(Google Pixel 9 Pro, Android, Chrome); iné telefóny a ľudia sú fáza 3.
+zastavenú session, založiť novú. Overené na jednom Android telefóne (Chrome);
+ďalšie telefóny a ľudia sú fáza 3.
 
 Rozhodnutia: vlastný modul v appke, žiadny cudzí wrapper ani cloud relay; sieť = Tailscale;
 žiadne skenovanie QR – spárovanie má byť automatické; remote musí fungovať aj vtedy, keď ho
@@ -628,7 +624,7 @@ Mac zaspať.
 ### Architektúra
 
 ```
-Pixel (Chrome PWA) ──Tailscale (WireGuard)──▶ Mac: tailscale serve :<port> (HTTPS, cert *.ts.net)
+Telefón (Chrome PWA) ──Tailscale (WireGuard)──▶ Mac: tailscale serve :<port> (HTTPS, cert *.ts.net)
                                                    │  pridá hlavičky Tailscale-User-Login, X-Forwarded-For
                                                    ▼
                                      WanderHUB CC: HTTP + WebSocket server na 127.0.0.1:<port>
@@ -707,10 +703,9 @@ v `.secure.json` (`remote_proxy_secret`). Nginx na inom serveri vystaví doménu
 tunel a pridá hlavičku `x-whcc-proxy: <tajomstvo>`; `guard` prijme Host z `externalHosts`
 len s platnou hlavičkou (inak 403, bez tajomstva sa cesta neaktivuje). Párovanie zariadení
 a cookie ostávajú; Tailscale identita sa v tomto režime nahradzuje. Tajomstvo sa generuje
-v Nastavenia → Remote (get/generate/clear). Doména sa vyberá v tom istom mieste: čipy `externalHosts` + select
-pripravených domén (`wanderhub.sollarmed.sk`, `maros/nika/maja/maria.wanderhub.tech`)
-alebo vlastná. Ukladá sa do `state.json` profilu, takže je viazaná na počítač a používateľa;
-jeden počítač môže mať aj dve (ambulancia + osobná). Serverová časť a tunely:
+v Nastavenia → Remote (get/generate/clear). Doména sa pridáva v tom istom mieste: čipy `externalHosts`
+a textové pole (napr. `remote.example.com`). Ukladá sa do `state.json` profilu, takže je viazaná na počítač a používateľa;
+jeden počítač môže mať aj dve. Serverová časť a tunely:
 `docs/remote-domains.md`.
 
 ### Vždy dostupné („nestihla som zapnúť“)
@@ -851,14 +846,14 @@ s addon-fit a addon-unicode11 (bez webgl, na mobile canvas/DOM).
 Raz v Tailscale admin konzole (`login.tailscale.com`):
 
 1. DNS → MagicDNS: zapnuté, HTTPS Certificates: Enable a Serve: Enable (bez Serve sa telefón nepripojí; appka v Nastaveniach ukáže priamy odkaz).
-2. Machines → Mac a Pixel → „…“ → Disable key expiry (inak sa po 180 dňoch uzol odhlási
+2. Machines → Mac a telefón → „…“ → Disable key expiry (inak sa po 180 dňoch uzol odhlási
    a remote prestane fungovať práve vtedy, keď si preč).
 
 Na Macu: 3. Tailscale appka prihlásená, v jej nastaveniach Launch at login. 4. (Záloha
 k „Nenechať Mac zaspať“) Systémové nastavenia → Batéria → Možnosti → Zabrániť automatickému
 spánku na sieťovom adaptéri, keď je displej vypnutý.
 
-Na Pixeli 9 Pro: 5. Nainštalovať Tailscale z Google Play, prihlásiť sa tým istým Google
+Na Android telefóne: 5. Nainštalovať Tailscale z Google Play, prihlásiť sa tým istým Google
 účtom ako na Macu. 6. Nastavenia → Sieť a internet → VPN → ⚙ pri Tailscale → Vždy zapnutá
 VPN. „Blokovať pripojenia bez VPN“ nechať vypnuté. 7. Nastavenia → Aplikácie → Tailscale →
 Využitie batérie → Neobmedzené. 8. V Chrome otvoriť URL z Nastavení appky → na Macu potvrdiť
@@ -878,7 +873,7 @@ zopakovať krok 8 (vlastná URL / port).
 
 ### Akceptačné kritériá F1
 
-- Z Pixelu cez mobilné dáta (nie Wi-Fi) sa po jednom potvrdení na Macu otvorí zoznam tabov
+- Z telefónu cez mobilné dáta (nie Wi-Fi) sa po jednom potvrdení na Macu otvorí zoznam tabov
   a ďalšie otvorenia sú bez akéhokoľvek kroku.
 - Požiadavka bez hlavičky Tailscale, s iným loginom, iným Host alebo z odvolaného zariadenia
   = 403; na `0.0.0.0`/tailnet IP nič nepočúva (`lsof -iTCP -sTCP:LISTEN`).
@@ -952,8 +947,8 @@ Capability navyše: `core:window:allow-close` (frontend zatvára okno pri Ctrl+S
 
 **Aktualizácia (Linux a macOS, `src-tauri/src/update.rs`)**
 
-Frontend volá `update_check` pri štarte a každých 10 min: `gh release view <tag>` (repo je
-súkromné, ide cez `gh` prihlásené používateľom; `gh` sa hľadá aj v `/opt/homebrew/bin` a
+Frontend volá `update_check` pri štarte a každých 10 min: `gh release view <tag>` na
+`marossollar-108/wanderhub-cc` (GitHub CLI žiada prihlásenie aj pri verejnom release; `gh` sa hľadá aj v `/opt/homebrew/bin` a
 `/usr/local/bin`, lebo appka z Findera nemá Homebrew v PATH), verzia = prvé `x.y.z` v názve
 releasu, číselne vyššia než `package_info().version` → lišta pod hornou lištou
 „Aktualizovať / Neskôr“. Chýbajúce `gh`, neprihlásené `gh` či bez siete = ticho nič.

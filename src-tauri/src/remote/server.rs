@@ -327,14 +327,23 @@ async fn tabs(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
     Json(tabs_payload(&state)).into_response()
 }
 
-fn github_login(app: &AppState) -> String {
+fn github_login(app: &AppState) -> Option<String> {
     let st = load_state_file(&app.state_path());
     st.pointer("/settings/github/login")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(github::DEFAULT_LOGIN)
-        .to_string()
+        .map(str::to_string)
+}
+
+fn github_login_or_response(app: &AppState) -> Result<String, Response> {
+    github_login(app).ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Zadaj GitHub login v Nastaveniach." })),
+        )
+            .into_response()
+    })
 }
 
 async fn github_overview(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
@@ -343,9 +352,13 @@ async fn github_overview(State(app): State<AppHandle>, headers: HeaderMap) -> Re
     }
     let (login, colors) = {
         let state = app.state::<AppState>();
+        let login = match github_login_or_response(&state) {
+            Ok(login) => login,
+            Err(res) => return res,
+        };
         let st = load_state_file(&state.state_path());
         let colors = st.pointer("/settings/github/repoColors").cloned().unwrap_or(json!({}));
-        (github_login(&state), colors)
+        (login, colors)
     };
     match tokio::task::spawn_blocking(move || github::overview(&login)).await {
         Ok(Ok(mut v)) => {
@@ -365,7 +378,10 @@ async fn github_repo(State(app): State<AppHandle>, headers: HeaderMap, Query(q):
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Chýba repozitár." }))).into_response();
     };
     let page = q.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
-    let login = github_login(&app.state::<AppState>());
+    let login = match github_login_or_response(&app.state::<AppState>()) {
+        Ok(login) => login,
+        Err(res) => return res,
+    };
     match tokio::task::spawn_blocking(move || github::repo_commits(&login, &repo, page)).await {
         Ok(Ok(v)) => Json(v).into_response(),
         Ok(Err(e)) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
@@ -378,7 +394,10 @@ async fn github_search(State(app): State<AppHandle>, headers: HeaderMap, Query(q
         return res;
     }
     let query = q.get("q").cloned().unwrap_or_default();
-    let login = github_login(&app.state::<AppState>());
+    let login = match github_login_or_response(&app.state::<AppState>()) {
+        Ok(login) => login,
+        Err(res) => return res,
+    };
     match tokio::task::spawn_blocking(move || github::search(&login, &query)).await {
         Ok(Ok(v)) => Json(v).into_response(),
         Ok(Err(e)) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),

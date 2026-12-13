@@ -16,7 +16,7 @@ export default function LauncherArgsDialog({ label, value, onSave, onCancel }) {
             className="claude-input"
             value={text}
             spellCheck={false}
-            placeholder="napr. teatro-cinema"
+            placeholder="napr. my-project"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {

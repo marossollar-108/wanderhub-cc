@@ -53,7 +53,7 @@ pub struct RemoteSettings {
     pub prevent_sleep: bool,
     /// Povolené loginy tailnetu; prázdne = login tohto Macu.
     pub allowed_logins: Vec<String>,
-    /// Externé Hosty pre proxy (napr. wanderhub.sollarmed.sk); prázdne = vypnuté.
+    /// Externé Hosty pre proxy (napr. remote.example.com); prázdne = vypnuté.
     #[serde(default)]
     pub external_hosts: Vec<String>,
 }

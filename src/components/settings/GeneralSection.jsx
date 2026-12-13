@@ -5,7 +5,7 @@ import Toggle from './Toggle.jsx';
 import { setSetting } from './stateActions.js';
 
 const DEFAULT_BASE = '~/Documents/GitHub';
-const DEFAULT_LAUNCHERS = '~/Documents/GitHub/claudecode-setup/terminal';
+const DEFAULT_LAUNCHERS = '~/my-launchers';
 
 export default function GeneralSection() {
   const settings = useAppState((s) => s.settings);
@@ -68,7 +68,8 @@ export default function GeneralSection() {
           />
           <span className="st-hint">
             Skripty s riadkom <code># cc-launcher: name=…; color=…; description=…</code> (medzi prvými 40 riadkami).
-            Sú spoločné pre macOS aj Linux a pochádzajú z repa claudecode-setup. Nový tab ich vie spustiť namiesto holého claude.
+            Sú spoločné pre macOS aj Linux. Nový tab ich vie spustiť namiesto holého claude.
+            Predvolený priečinok je <code>~/my-launchers</code>.
           </span>
         </label>
         <div className="st-inline">
