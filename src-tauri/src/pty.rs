@@ -15,7 +15,8 @@ use crate::account::{self, AccountMode};
 use crate::profile::expand_tilde;
 use crate::shell;
 use crate::state::{
-    base_dir_setting, deepseek_model_setting, grok_model_limits, grok_model_setting, load_state_file, AppState,
+    base_dir_setting, deepseek_model_setting, grok_model_limits, grok_model_setting, load_state_file,
+    openuncensored_model_limits, openuncensored_model_setting, AppState,
 };
 
 const COALESCE_BYTES: usize = 32 * 1024;
@@ -319,7 +320,7 @@ pub fn plan_launch(app: &AppState, opts: &SpawnOpts, extra_claude_args: &[String
     } else {
         None
     };
-    // čistý shell sa účtu netýka: prepare_launch by v režime apiKey/DeepSeek/Grok zlyhal na chýbajúcom kľúči
+    // čistý shell sa účtu netýka: prepare_launch by v režime apiKey/cloud zlyhal na chýbajúcom kľúči
     let launch = if is_shell { None } else { Some(account::prepare_launch(&app)?) };
     // `WHCC_CONFIG_DIR` z pripraveného účtu; pre shell `launch` nie je
     let env_config_dir = launch.as_ref().and_then(|l| l.env_config_dir.clone());
@@ -340,6 +341,13 @@ pub fn plan_launch(app: &AppState, opts: &SpawnOpts, extra_claude_args: &[String
     let grok_key = match &launch {
         Some(l) if opts.kind != "login" && l.mode == AccountMode::Grok => Some(
             crate::secure::read_grok_key(&app)?.ok_or("Grok API kľúč nie je uložený. Ulož ho v Nastaveniach → Účet.")?,
+        ),
+        _ => None,
+    };
+    let openuncensored_key = match &launch {
+        Some(l) if opts.kind != "login" && l.mode == AccountMode::OpenUncensored => Some(
+            crate::secure::read_openuncensored_key(&app)?
+                .ok_or("OpenUncensored API kľúč nie je uložený. Ulož ho v Nastaveniach → Účet.")?,
         ),
         _ => None,
     };
@@ -390,6 +398,11 @@ pub fn plan_launch(app: &AppState, opts: &SpawnOpts, extra_claude_args: &[String
         let model = grok_model_setting(&state);
         let (context, autocompact) = grok_model_limits(&model);
         shell::add_grok_env(&mut env, key, &model, context, autocompact);
+    }
+    if let Some(key) = &openuncensored_key {
+        let model = openuncensored_model_setting(&state);
+        let (context, autocompact) = openuncensored_model_limits(&model);
+        shell::add_openuncensored_env(&mut env, key, &model, context, autocompact);
     }
     let program = if is_shell { shell::user_shell() } else { shell::login_shell() };
     let argv = if launcher_script.is_some() || is_shell {

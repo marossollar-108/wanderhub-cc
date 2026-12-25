@@ -23,12 +23,26 @@ export const GROK_MODELS = [
 export const GROK_DATA_WARNING =
   'xAI označil Anthropic-kompatibilný endpoint ako deprecated — môže prestať fungovať. Dáta idú na servery xAI.';
 
+export const DEFAULT_OPENUNCENSORED_MODEL = 'deepseek-v4.1-flash-1214-uncensored';
+
+/** [model, názov, popis]. Ceny sú za 1M tokenov (vstup / výstup), kontext v tokenoch. */
+export const OPENUNCENSORED_MODELS = [
+  ['deepseek-v4.1-flash-1214-uncensored', 'DeepSeek Flash', 'Predvolený. Kontext 1M, cena $0,33 / $1,32 za 1M tokenov. Číta aj obrázky, tool calling.'],
+  ['deepseek-v4.1-flash-1214-uncensored-thinking', 'DeepSeek Flash Thinking', 'Ten istý model s uvažovaním. Kontext 1M, cena $0,33 / $1,32 za 1M tokenov.'],
+  ['glm-5.3-flash-uncensored', 'GLM-5.3 Flash', 'Najlacnejší. Kontext 1M, cena $0,11 / $0,45 za 1M tokenov.'],
+  ['kimi-k3.1-pro-uncensored', 'Kimi K3.1 Pro', 'Najsilnejší a najdrahší. Kontext 1M, cena $2,25 / $4,50 za 1M tokenov.'],
+];
+
+export const OPENUNCENSORED_DATA_WARNING =
+  'Všetko, čo session prečíta alebo spustí (kód, .env, výstupy príkazov, tvoje pravidlá), odchádza na servery OpenUncensored a jeho poskytovateľov modelov. Nepúšťaj to na repá s osobnými údajmi ani s tajomstvami.';
+
 export const appLabel = (profile) => `CC ${profile.name}`;
 
-/** Model pri režime DeepSeek alebo Grok, inak `null` (Claude netreba zvlášť označovať). */
-export const engineOf = (profile, model, grokModel) => {
+/** Model pri režime DeepSeek, Grok alebo OpenUncensored, inak `null` (Claude netreba zvlášť označovať). */
+export const engineOf = (profile, model, grokModel, openuncensoredModel) => {
   if (profile.accountMode === 'deepseek') return model || DEFAULT_DEEPSEEK_MODEL;
   if (profile.accountMode === 'grok') return grokModel || DEFAULT_GROK_MODEL;
+  if (profile.accountMode === 'openuncensored') return openuncensoredModel || DEFAULT_OPENUNCENSORED_MODEL;
   return null;
 };
 

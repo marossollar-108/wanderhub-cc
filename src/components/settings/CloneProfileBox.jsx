@@ -1,34 +1,39 @@
 import { useEffect, useState } from 'react';
 import { profileGet, profileClone, appOpen } from '../../api.js';
 import { isLinux } from '../../platform.js';
-import { DEEPSEEK_DATA_WARNING, GROK_DATA_WARNING } from '../../profileLabel.js';
+import { DEEPSEEK_DATA_WARNING, GROK_DATA_WARNING, OPENUNCENSORED_DATA_WARNING } from '../../profileLabel.js';
 import ColorSwatches from './ColorSwatches.jsx';
 
 const CLONE_TYPES = [
   ['claude', 'Claude'],
   ['deepseek', 'DeepSeek'],
   ['grok', 'Grok'],
+  ['openuncensored', 'OpenUncensored'],
 ];
 const CLAUDE_COLOR = '#3B82F6';
 const DEEPSEEK_COLOR = '#4D6BFE';
 const DEEPSEEK_NAME = 'DeepSeek';
 const GROK_COLOR = '#111827';
 const GROK_NAME = 'Grok';
+const OPENUNCENSORED_COLOR = '#8B5CF6';
+const OPENUNCENSORED_NAME = 'OpenUncensored';
 
 /** Predvolené meno a farba typu; iné hodnoty znamenajú, že ich používateľ prepísal. */
 const CLONE_DEFAULTS = {
   claude: { name: '', color: CLAUDE_COLOR },
   deepseek: { name: DEEPSEEK_NAME, color: DEEPSEEK_COLOR },
   grok: { name: GROK_NAME, color: GROK_COLOR },
+  openuncensored: { name: OPENUNCENSORED_NAME, color: OPENUNCENSORED_COLOR },
 };
 
 /** Pole API kľúča pre typy, ktoré sa neprihlasujú (Claude má prihlásenie). */
 const KEY_FIELDS = {
   deepseek: { label: 'DeepSeek API kľúč', placeholder: 'sk-…', source: 'platform.deepseek.com/api_keys', warning: DEEPSEEK_DATA_WARNING },
   grok: { label: 'Grok API kľúč', placeholder: 'xai-…', source: 'console.x.ai', warning: GROK_DATA_WARNING },
+  openuncensored: { label: 'OpenUncensored API kľúč', placeholder: 'ou-…', source: 'openuncensored.com/credits', warning: OPENUNCENSORED_DATA_WARNING },
 };
 
-/** „Vytvoriť klon appky“ – klon .app s vlastným menom, farbou a typom (Claude, DeepSeek alebo Grok). */
+/** „Vytvoriť klon appky“ – klon .app s vlastným menom, farbou a typom (Claude, DeepSeek, Grok alebo OpenUncensored). */
 export default function CloneProfileBox({ onLockedOut }) {
   const [bundled, setBundled] = useState(null);
   const [linux, setLinux] = useState(isLinux);
@@ -117,7 +122,9 @@ export default function CloneProfileBox({ onLockedOut }) {
               ? 'Claude Code na modeli DeepSeek, platí sa podľa spotreby. Prihlásenie netreba, stačí API kľúč.'
               : type === 'grok'
                 ? 'Claude Code na modeli Grok od xAI, platí sa podľa spotreby. Prihlásenie netreba, stačí API kľúč; SuperGrok predplatné tu nefunguje.'
-                : 'Ďalšie predplatné Claude s vlastným prihlásením.'}
+                : type === 'openuncensored'
+                  ? 'Claude Code na modeli z OpenUncensored, platí sa podľa spotreby. Prihlásenie netreba, stačí API kľúč.'
+                  : 'Ďalšie predplatné Claude s vlastným prihlásením.'}
           </span>
         </div>
         <label className="st-field">

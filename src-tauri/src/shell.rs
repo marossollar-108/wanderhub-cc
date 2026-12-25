@@ -11,9 +11,11 @@ use std::time::{Duration, Instant};
 /// (overené 31. 10. 2026). Exportujú sa až tu, aby ich login profil nemohol prebiť.
 /// Grok: Anthropic-kompatibilný endpoint xAI (`https://api.x.ai`, Claude Code sám pripája
 /// `/v1/messages`), kľúč ide ako Bearer v `ANTHROPIC_AUTH_TOKEN` (overené 14. 11. 2026).
+/// OpenUncensored: Anthropic Messages API na `https://api.openuncensored.com` (rovnaký vzor ako
+/// DeepSeek, bez lokálneho proxy; kľúč `ou-…` ako Bearer v `ANTHROPIC_AUTH_TOKEN`).
 /// `CC_NEW=1`: spúšťače hľadajú konverzáciu v `~/.claude/projects` a `claude --continue` by
-/// v oddelenom priečinku DeepSeeku či Groku skončil chybou, že konverzáciu nenašiel.
-/// Bez kľúča sa zdedené smerovanie na DeepSeek či Grok zmaže: appka spustená z ich tabu by inak
+/// v oddelenom priečinku DeepSeeku, Groku či OpenUncensoredu skončil chybou, že konverzáciu nenašiel.
+/// Bez kľúča sa zdedené smerovanie na cloudové režimy zmaže: appka spustená z ich tabu by inak
 /// poslala bežné session na ich servery. Vlastná proxy v `ANTHROPIC_BASE_URL` ostáva.
 macro_rules! script_prolog {
     () => {
@@ -55,6 +57,14 @@ elif [ -n "$WHCC_GROK_KEY" ]; then
     if [ -n "$GROK_PORT" ]; then export ANTHROPIC_BASE_URL="http://127.0.0.1:$GROK_PORT"; fi
     unset GROK_CFG GROK_STATE GROK_PORT GROK_P GROK_I
   fi
+elif [ -n "$WHCC_OU_KEY" ]; then
+  export ANTHROPIC_AUTH_TOKEN="$WHCC_OU_KEY" ANTHROPIC_BASE_URL=https://api.openuncensored.com
+  export ANTHROPIC_MODEL="$WHCC_OU_MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$WHCC_OU_MODEL"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="$WHCC_OU_MODEL" ANTHROPIC_DEFAULT_HAIKU_MODEL="$WHCC_OU_MODEL"
+  export CLAUDE_CODE_SUBAGENT_MODEL="$WHCC_OU_MODEL"
+  export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$WHCC_OU_CONTEXT"
+  export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$WHCC_OU_AUTOCOMPACT"
+  export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 CC_NEW=1
 else
   case "$ANTHROPIC_BASE_URL" in
     *api.deepseek.com*)
@@ -66,10 +76,16 @@ else
       unset ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_MAX_CONTEXT_TOKENS
       unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS CC_NEW
       ;;
+    *api.openuncensored.com*)
+      unset ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
+      unset ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_MAX_CONTEXT_TOKENS
+      unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS CC_NEW
+      ;;
   esac
 fi
 unset WHCC_CONFIG_DIR WHCC_API_KEY WHCC_DEEPSEEK_KEY WHCC_DEEPSEEK_MODEL
 unset WHCC_GROK_KEY WHCC_GROK_MODEL WHCC_GROK_CONTEXT WHCC_GROK_AUTOCOMPACT
+unset WHCC_OU_KEY WHCC_OU_MODEL WHCC_OU_CONTEXT WHCC_OU_AUTOCOMPACT
 "#
     };
 }
@@ -193,6 +209,10 @@ where
         "WHCC_GROK_MODEL",
         "WHCC_GROK_CONTEXT",
         "WHCC_GROK_AUTOCOMPACT",
+        "WHCC_OU_KEY",
+        "WHCC_OU_MODEL",
+        "WHCC_OU_CONTEXT",
+        "WHCC_OU_AUTOCOMPACT",
     ] {
         env.remove(k);
     }
@@ -220,7 +240,8 @@ where
     env
 }
 
-/// `ANTHROPIC_*` premenné, ktoré exportuje prológ skriptu pre DeepSeek aj Grok.
+/// `ANTHROPIC_*` premenné, ktoré exportuje prológ skriptu pre cloudové režimy (DeepSeek, Grok,
+/// OpenUncensored).
 const MODE_ANTHROPIC_ENV: [&str; 5] = [
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL",
@@ -229,9 +250,9 @@ const MODE_ANTHROPIC_ENV: [&str; 5] = [
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
 ];
 
-/// Premenné, ktoré okrem `ANTHROPIC_*` exportuje prológ pre Grok (model subagentov, okno
-/// kontextu a 1M bety, ktoré Grok nemá).
-const GROK_EXTRA_ENV: [&str; 4] = [
+/// Premenné, ktoré okrem `ANTHROPIC_*` exportuje prológ pre Grok a OpenUncensored (model
+/// subagentov, okno kontextu a bety, ktoré ich endpointy nemajú).
+const CLOUD_EXTRA_ENV: [&str; 4] = [
     "CLAUDE_CODE_SUBAGENT_MODEL",
     "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
@@ -239,7 +260,7 @@ const GROK_EXTRA_ENV: [&str; 4] = [
 ];
 
 /// Prostredie čistej shell session: rovnaká hygiena ako `build_env`, ale bez `WHCC_*`,
-/// bez autocompact okna a bez DeepSeek či Grok smerovania — shell nie je Claude Code session.
+/// bez autocompact okna a bez smerovania cloudových režimov — shell nie je Claude Code session.
 pub fn build_shell_env<I>(base: I, home: &Path) -> BTreeMap<String, String>
 where
     I: IntoIterator<Item = (String, String)>,
@@ -247,16 +268,18 @@ where
     let mut env = build_env(base, home, None, None);
     // okno nastavuje appka len claude session, zdedené nemá v shelle čo robiť
     env.remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
-    // appka spustená z DeepSeek či Grok session by inak poslala shell na cudzie servery;
+    // appka spustená z cloudovej session by inak poslala shell na cudzie servery;
     // vlastná proxy používateľa (iná než ich) ostáva
     if env.get("ANTHROPIC_BASE_URL").is_some_and(|u| u.contains("api.deepseek.com")) {
         for k in MODE_ANTHROPIC_ENV {
             env.remove(k);
         }
     }
-    if env.get("ANTHROPIC_BASE_URL").is_some_and(|u| u.contains("api.x.ai")) {
-        for k in MODE_ANTHROPIC_ENV.into_iter().chain(GROK_EXTRA_ENV) {
-            env.remove(k);
+    for host in ["api.x.ai", "api.openuncensored.com"] {
+        if env.get("ANTHROPIC_BASE_URL").is_some_and(|u| u.contains(host)) {
+            for k in MODE_ANTHROPIC_ENV.into_iter().chain(CLOUD_EXTRA_ENV) {
+                env.remove(k);
+            }
         }
     }
     env
@@ -282,6 +305,21 @@ pub fn add_grok_env(
     env.insert("WHCC_GROK_MODEL".into(), model.to_string());
     env.insert("WHCC_GROK_CONTEXT".into(), context.to_string());
     env.insert("WHCC_GROK_AUTOCOMPACT".into(), autocompact.to_string());
+}
+
+/// Režim OpenUncensored: kľúč, model a jeho okná pre prológ skriptu (rovnaký vzor ako Grok,
+/// ale bez lokálneho proxy — endpoint hovorí Anthropic Messages natívne).
+pub fn add_openuncensored_env(
+    env: &mut BTreeMap<String, String>,
+    key: &str,
+    model: &str,
+    context: &str,
+    autocompact: &str,
+) {
+    env.insert("WHCC_OU_KEY".into(), key.to_string());
+    env.insert("WHCC_OU_MODEL".into(), model.to_string());
+    env.insert("WHCC_OU_CONTEXT".into(), context.to_string());
+    env.insert("WHCC_OU_AUTOCOMPACT".into(), autocompact.to_string());
 }
 
 /// Spustí `claude <args>` cez rovnaký zsh skript, počká (limit) a vráti spojený výstup.
@@ -399,6 +437,18 @@ mod tests {
     }
 
     #[test]
+    fn env_openuncensored() {
+        let mut e = build_env(base(), Path::new("/h"), Some(Path::new("/d/claude-openuncensored")), None);
+        add_openuncensored_env(&mut e, "ou-abc", "deepseek-v4.1-flash-1214-uncensored", "1000000", "786432");
+        assert_eq!(e["WHCC_OU_KEY"], "ou-abc");
+        assert_eq!(e["WHCC_OU_MODEL"], "deepseek-v4.1-flash-1214-uncensored");
+        assert_eq!(e["WHCC_OU_CONTEXT"], "1000000");
+        assert_eq!(e["WHCC_OU_AUTOCOMPACT"], "786432");
+        assert!(!e.contains_key("WHCC_API_KEY") && !e.contains_key("ANTHROPIC_AUTH_TOKEN"));
+        assert!(!e.contains_key("ANTHROPIC_BASE_URL"));
+    }
+
+    #[test]
     fn zdedene_whcc_premenne_sa_mazu() {
         let mut b = base();
         for k in [
@@ -408,6 +458,10 @@ mod tests {
             "WHCC_GROK_MODEL",
             "WHCC_GROK_CONTEXT",
             "WHCC_GROK_AUTOCOMPACT",
+            "WHCC_OU_KEY",
+            "WHCC_OU_MODEL",
+            "WHCC_OU_CONTEXT",
+            "WHCC_OU_AUTOCOMPACT",
         ] {
             b.push((k.into(), "zly".into()));
         }
@@ -419,6 +473,10 @@ mod tests {
             "WHCC_GROK_MODEL",
             "WHCC_GROK_CONTEXT",
             "WHCC_GROK_AUTOCOMPACT",
+            "WHCC_OU_KEY",
+            "WHCC_OU_MODEL",
+            "WHCC_OU_CONTEXT",
+            "WHCC_OU_AUTOCOMPACT",
         ] {
             assert!(!e.contains_key(k), "{k}");
         }
@@ -458,6 +516,15 @@ mod tests {
     #[cfg(unix)]
     fn grok_env(sh: &str, inherited: &[(&str, &str)]) -> Option<String> {
         script_env(sh, |e| add_grok_env(e, "sk-grok", "grok-4.7", "500000", "393216"), inherited)
+    }
+
+    #[cfg(unix)]
+    fn openuncensored_env(sh: &str, inherited: &[(&str, &str)]) -> Option<String> {
+        script_env(
+            sh,
+            |e| add_openuncensored_env(e, "ou-abc", "deepseek-v4.1-flash-1214-uncensored", "1000000", "786432"),
+            inherited,
+        )
     }
 
     #[cfg(unix)]
@@ -517,6 +584,34 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn script_exportuje_openuncensored_v_kazdom_shelli() {
+        let mut ran = 0;
+        for sh in ["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/zsh"] {
+            let Some(out) = openuncensored_env(sh, &[("ANTHROPIC_BASE_URL", "http://cudzi")]) else { continue };
+            ran += 1;
+            for line in [
+                "ANTHROPIC_AUTH_TOKEN=ou-abc",
+                "ANTHROPIC_BASE_URL=https://api.openuncensored.com",
+                "ANTHROPIC_MODEL=deepseek-v4.1-flash-1214-uncensored",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-v4.1-flash-1214-uncensored",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-v4.1-flash-1214-uncensored",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-v4.1-flash-1214-uncensored",
+                "CLAUDE_CODE_SUBAGENT_MODEL=deepseek-v4.1-flash-1214-uncensored",
+                "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000",
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432",
+                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1",
+                "CC_NEW=1",
+            ] {
+                assert!(out.lines().any(|l| l == line), "{sh}: chýba {line}\n{out}");
+            }
+            assert!(!out.contains("[1m]") && !out.contains("api.deepseek.com"), "{sh}\n{out}");
+            assert!(!out.contains("WHCC_"), "{sh}: pomocné premenné nesmú ísť do claude\n{out}");
+        }
+        assert!(ran > 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn bez_deepseek_kluca_sa_nic_neexportuje() {
         let out = claude_env("/bin/sh", false, &[("ANTHROPIC_BASE_URL", "http://cudzi")]).unwrap();
         assert!(!out.contains("ANTHROPIC_AUTH_TOKEN") && !out.contains("ANTHROPIC_MODEL"));
@@ -561,6 +656,33 @@ mod tests {
             ("CLAUDE_CODE_SUBAGENT_MODEL", "grok-4.7"),
             ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "500000"),
             ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "393216"),
+            ("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "1"),
+            ("CC_NEW", "1"),
+        ];
+        let mut ran = 0;
+        for sh in ["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/zsh"] {
+            let Some(out) = claude_env(sh, false, &inherited) else { continue };
+            ran += 1;
+            for (name, _) in inherited {
+                let prefix = format!("{name}=");
+                assert!(!out.lines().any(|l| l.starts_with(&prefix)), "{sh}: ostalo {name}\n{out}");
+            }
+        }
+        assert!(ran > 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zdedene_openuncensored_smerovanie_sa_v_beznom_rezime_zmaze() {
+        let inherited = [
+            ("ANTHROPIC_BASE_URL", "https://api.openuncensored.com"),
+            ("ANTHROPIC_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "1000000"),
+            ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "786432"),
             ("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "1"),
             ("CC_NEW", "1"),
         ];
@@ -666,6 +788,39 @@ mod tests {
             ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "grok-4.7"),
             ("CLAUDE_CODE_SUBAGENT_MODEL", "grok-4.7"),
             ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "500000"),
+            ("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "1"),
+            ("CC_NEW", "1"),
+        ] {
+            b.push((k.to_string(), v.to_string()));
+        }
+        let e = build_shell_env(b, Path::new("/h"));
+        for k in [
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "CLAUDE_CODE_SUBAGENT_MODEL",
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+            "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+            "CC_NEW",
+        ] {
+            assert!(!e.contains_key(k), "{k}");
+        }
+        assert_eq!(e["TERM"], "xterm-256color");
+    }
+
+    #[test]
+    fn openuncensored_smerovanie_v_shelli_sa_zmaze() {
+        let mut b = base();
+        for (k, v) in [
+            ("ANTHROPIC_BASE_URL", "https://api.openuncensored.com"),
+            ("ANTHROPIC_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("CLAUDE_CODE_SUBAGENT_MODEL", "deepseek-v4.1-flash-1214-uncensored"),
+            ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "1000000"),
             ("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "1"),
             ("CC_NEW", "1"),
         ] {

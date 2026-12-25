@@ -8,6 +8,7 @@ const MODES = [
   ['apiKey', 'API kľúč', 'Platí sa podľa spotreby cez Anthropic API kľúč (uložený v ' + (isLinux ? 'GNOME Keyringu' : 'Keychaine') + ').'],
   ['deepseek', 'DeepSeek', 'Claude Code beží na modeli DeepSeek. Platí sa podľa spotreby cez DeepSeek API kľúč, dáta idú do Číny.'],
   ['grok', 'Grok', 'Claude Code beží na modeli Grok od xAI. Platí sa podľa spotreby cez xAI API kľúč; SuperGrok predplatné tu nefunguje.'],
+  ['openuncensored', 'OpenUncensored', 'Claude Code beží na modeli z OpenUncensored. Platí sa podľa spotreby cez OpenUncensored API kľúč. Dáta idú cez OpenUncensored a jeho poskytovateľov modelov.'],
 ];
 
 export default function AccountModeCards({ mode, onChanged }) {

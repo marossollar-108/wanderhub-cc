@@ -172,7 +172,8 @@ export default function App() {
   const githubOpen = useAppState((s) => s.settings.github?.sheetOpen);
   const deepseekModel = useAppState((s) => s.settings.deepseekModel);
   const grokModel = useAppState((s) => s.settings.grokModel);
-  const engine = profile && engineOf(profile, deepseekModel, grokModel);
+  const openuncensoredModel = useAppState((s) => s.settings.openuncensoredModel);
+  const engine = profile && engineOf(profile, deepseekModel, grokModel, openuncensoredModel);
   const theme = useResolvedTheme(appTheme);
   const update = useUpdate();
 

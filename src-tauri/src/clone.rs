@@ -22,13 +22,14 @@ pub struct CloneAccount {
     pub key: Option<String>,
 }
 
-/// `claude`/nič = default klonu (vlastné predplatné). `deepseek`/`grok` = hneď v danom režime,
-/// prázdny kľúč sa dá doplniť neskôr priamo v klone.
+/// `claude`/nič = default klonu (vlastné predplatné). `deepseek`/`grok`/`openuncensored` = hneď
+/// v danom režime, prázdny kľúč sa dá doplniť neskôr priamo v klone.
 pub fn clone_account(provider: Option<&str>, key: Option<String>) -> Result<CloneAccount, String> {
     let mode = match provider {
         None | Some("claude") => return Ok(CloneAccount::default()),
         Some("deepseek") => AccountMode::DeepSeek,
         Some("grok") => AccountMode::Grok,
+        Some("openuncensored") => AccountMode::OpenUncensored,
         Some(_) => return Err("Neznámy typ klonu.".into()),
     };
     Ok(CloneAccount {
@@ -42,7 +43,11 @@ fn store_clone_key(account: &CloneAccount, profile_id: &str) -> Result<(), Strin
     let Some(key) = &account.key else { return Ok(()) };
     match account.mode.as_deref() {
         Some(m) if m == AccountMode::Grok.as_str() => crate::secure::store_grok_key(profile_id, key),
-        _ => crate::secure::store_deepseek_key(profile_id, key),
+        Some(m) if m == AccountMode::OpenUncensored.as_str() => {
+            crate::secure::store_openuncensored_key(profile_id, key)
+        }
+        Some(m) if m == AccountMode::DeepSeek.as_str() => crate::secure::store_deepseek_key(profile_id, key),
+        _ => Err("Neznámy typ klonu.".into()),
     }
 }
 
@@ -344,6 +349,10 @@ mod tests {
         assert_eq!((a.mode.as_deref(), a.key.as_deref()), (Some("grok"), Some("sk-x")));
         let a = clone_account(Some("grok"), Some("   ".into())).unwrap();
         assert_eq!((a.mode.as_deref(), a.key), (Some("grok"), None));
+        let a = clone_account(Some("openuncensored"), Some("  ou-x \n".into())).unwrap();
+        assert_eq!((a.mode.as_deref(), a.key.as_deref()), (Some("openuncensored"), Some("ou-x")));
+        let a = clone_account(Some("openuncensored"), Some("   ".into())).unwrap();
+        assert_eq!((a.mode.as_deref(), a.key), (Some("openuncensored"), None));
         assert!(clone_account(Some("iny"), None).is_err());
     }
 

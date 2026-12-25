@@ -9,6 +9,7 @@ import ChangePinForm from './ChangePinForm.jsx';
 import CloneProfileBox from './CloneProfileBox.jsx';
 import DeepSeekModelBox from './DeepSeekModelBox.jsx';
 import GrokModelBox from './GrokModelBox.jsx';
+import OpenUncensoredModelBox from './OpenUncensoredModelBox.jsx';
 
 /** Chránená sekcia. Stav účtu sa číta až tu; pri odchode (unmount) sa PIN zamkne. */
 export default function AccountSection({ onOpenLoginTab }) {
@@ -66,6 +67,11 @@ export default function AccountSection({ onOpenLoginTab }) {
           <>
             <ApiKeyBox provider="grok" apiKeyIsSet={status.grokKeySet} onChanged={refresh} onLockedOut={onLockedOut} />
             <GrokModelBox />
+          </>
+        ) : status.accountMode === 'openuncensored' ? (
+          <>
+            <ApiKeyBox provider="openuncensored" apiKeyIsSet={status.openuncensoredKeySet} onChanged={refresh} onLockedOut={onLockedOut} />
+            <OpenUncensoredModelBox />
           </>
         ) : (
           <>

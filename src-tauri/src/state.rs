@@ -135,6 +135,45 @@ pub fn grok_model_limits(model: &str) -> (&'static str, &'static str) {
         })
 }
 
+/// Model OpenUncensoredu, keď v nastaveniach nie je iný (openuncensored.com/docs, 25. 12. 2026).
+pub const DEFAULT_OPENUNCENSORED_MODEL: &str = "deepseek-v4.1-flash-1214-uncensored";
+
+/// Modely OpenUncensoredu a ich okná: `(model, context, autocompact)`. Dnes majú všetky
+/// zhodné okno 1M — tabuľka drží okná po vzore Groku, aby model s iným oknom stačilo doplniť sem.
+const OPENUNCENSORED_MODELS: [(&str, &str, &str); 4] = [
+    ("deepseek-v4.1-flash-1214-uncensored", "1000000", "786432"),
+    ("deepseek-v4.1-flash-1214-uncensored-thinking", "1000000", "786432"),
+    ("glm-5.3-flash-uncensored", "1000000", "786432"),
+    ("kimi-k3.1-pro-uncensored", "1000000", "786432"),
+];
+
+/// `settings.openuncensoredModel` zo stavu. Neznámy model (preklep, model, ktorý už nie je
+/// v ponuke) sa nahradí defaultom — do env by inak išla hodnota, ktorú API odmietne.
+pub fn openuncensored_model_setting(state: &Value) -> String {
+    let model = state
+        .pointer("/settings/openuncensoredModel")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    if OPENUNCENSORED_MODELS.iter().any(|(m, _, _)| *m == model) {
+        model.to_string()
+    } else {
+        DEFAULT_OPENUNCENSORED_MODEL.to_string()
+    }
+}
+
+/// Okno kontextu a autocompact pre model OpenUncensoredu: `(context, autocompact)`.
+pub fn openuncensored_model_limits(model: &str) -> (&'static str, &'static str) {
+    OPENUNCENSORED_MODELS
+        .iter()
+        .find(|(m, _, _)| *m == model)
+        .map(|(_, context, autocompact)| (*context, *autocompact))
+        .unwrap_or_else(|| {
+            let (_, context, autocompact) = OPENUNCENSORED_MODELS[0];
+            (context, autocompact)
+        })
+}
+
 /// `settings.shareClaudeSetup` (default true).
 pub fn share_setup_setting(state: &Value) -> bool {
     state
@@ -185,5 +224,31 @@ mod tests {
         assert_eq!(grok_model_limits("grok-build-0.1"), ("256000", "200000"));
         // neznámy model dostane okná defaultu
         assert_eq!(grok_model_limits("grok-9"), grok_model_limits(DEFAULT_GROK_MODEL));
+    }
+
+    #[test]
+    fn model_openuncensoredu_je_z_nastaveni_alebo_default() {
+        let st = serde_json::json!({"settings": {"openuncensoredModel": "glm-5.3-flash-uncensored"}});
+        assert_eq!(openuncensored_model_setting(&st), "glm-5.3-flash-uncensored");
+        // neznámy aj prázdny model → default, nikdy sa neposiela do API
+        for raw in [
+            serde_json::json!({"settings": {"openuncensoredModel": "neexistuje"}}),
+            serde_json::json!({"settings": {"openuncensoredModel": " "}}),
+            serde_json::json!({}),
+        ] {
+            assert_eq!(openuncensored_model_setting(&raw), DEFAULT_OPENUNCENSORED_MODEL);
+        }
+    }
+
+    #[test]
+    fn okna_openuncensoredu_podla_modelu() {
+        assert_eq!(openuncensored_model_limits("deepseek-v4.1-flash-1214-uncensored"), ("1000000", "786432"));
+        assert_eq!(openuncensored_model_limits("glm-5.3-flash-uncensored"), ("1000000", "786432"));
+        assert_eq!(openuncensored_model_limits("kimi-k3.1-pro-uncensored"), ("1000000", "786432"));
+        // neznámy model dostane okná defaultu
+        assert_eq!(
+            openuncensored_model_limits("neexistuje"),
+            openuncensored_model_limits(DEFAULT_OPENUNCENSORED_MODEL)
+        );
     }
 }

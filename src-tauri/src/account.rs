@@ -14,6 +14,7 @@ pub enum AccountMode {
     ApiKey,
     DeepSeek,
     Grok,
+    OpenUncensored,
 }
 
 impl AccountMode {
@@ -24,6 +25,7 @@ impl AccountMode {
             "apiKey" => Some(Self::ApiKey),
             "deepseek" => Some(Self::DeepSeek),
             "grok" => Some(Self::Grok),
+            "openuncensored" => Some(Self::OpenUncensored),
             _ => None,
         }
     }
@@ -34,6 +36,7 @@ impl AccountMode {
             Self::ApiKey => "apiKey",
             Self::DeepSeek => "deepseek",
             Self::Grok => "grok",
+            Self::OpenUncensored => "openuncensored",
         }
     }
     /// Default: profil `main` → `main`, klony → `subscription`.
@@ -54,12 +57,13 @@ pub const NEVER_SHARED: [&str; 8] = [
     "history.jsonl", "statsig", "cache",
 ];
 
-/// Čo DeepSeek ani Grok nedostanú symlinkom: `projects` sú prepisy sessionov a pamäť projektov,
-/// tá by inak odišla na ich servery v každej session. `settings.json` dostanú ako kópiu.
+/// Čo cloudové režimy (DeepSeek, Grok, OpenUncensored) nedostanú symlinkom: `projects` sú prepisy
+/// sessionov a pamäť projektov, tá by inak odišla na ich servery v každej session. `settings.json`
+/// dostanú ako kópiu.
 pub const NOT_FOR_CLOUD: [&str; 2] = ["projects", "settings.json"];
 
 /// Kľúče z `~/.claude/settings.json`, ktoré by prebili adresu, kľúč alebo model účtu s vlastnou
-/// adresou (DeepSeek, Grok).
+/// adresou (DeepSeek, Grok, OpenUncensored).
 const NOT_IN_CLOUD_SETTINGS: [&str; 3] = ["env", "apiKeyHelper", "model"];
 
 /// Plán symlinkov `(zdroj, cieľ)`: zdroj existuje, cieľ ešte nie, zakázané a `skip` preskočené.
@@ -118,6 +122,10 @@ pub fn write_grok_settings(home_claude: &Path, dest: &Path) -> Result<(), String
     write_stripped_settings(home_claude, dest, "Groku")
 }
 
+pub fn write_openuncensored_settings(home_claude: &Path, dest: &Path) -> Result<(), String> {
+    write_stripped_settings(home_claude, dest, "OpenUncensoredu")
+}
+
 /// Nájde `<config>/projects/*/<id>.jsonl`. Id s lomkami či bodkami sa odmietne.
 pub fn session_file_exists(config_dir: &Path, session_id: &str) -> bool {
     if session_id.is_empty() || !session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -152,8 +160,8 @@ pub fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Pripraví účet na spustenie (vytvorí priečinok a symlinky pre subscription/apiKey/deepseek/grok).
-/// DeepSeek aj Grok majú vlastný priečinok: aj prepnutý klon, ktorý už má `claude/projects`,
+/// Pripraví účet na spustenie (vytvorí priečinok a symlinky pre subscription/apiKey/deepseek/grok/openuncensored).
+/// Režimy s vlastnou adresou majú vlastný priečinok: aj prepnutý klon, ktorý už má `claude/projects`,
 /// začne bez pamäte.
 pub fn prepare_launch(app: &AppState) -> Result<Launch, String> {
     let mode = secure::current_mode(app)?;
@@ -164,9 +172,10 @@ pub fn prepare_launch(app: &AppState) -> Result<Launch, String> {
     let dir = app.data_dir.join(match mode {
         AccountMode::DeepSeek => "claude-deepseek",
         AccountMode::Grok => "claude-grok",
+        AccountMode::OpenUncensored => "claude-openuncensored",
         _ => "claude",
     });
-    let own_endpoint = matches!(mode, AccountMode::DeepSeek | AccountMode::Grok);
+    let own_endpoint = matches!(mode, AccountMode::DeepSeek | AccountMode::Grok | AccountMode::OpenUncensored);
     let skip: &[&str] = if own_endpoint { &NOT_FOR_CLOUD } else { &[] };
     let share = share_setup_setting(&load_state_file(&app.state_path()));
     ensure_config_dir(&dir, &home_claude, share, skip)?;
@@ -178,6 +187,7 @@ pub fn prepare_launch(app: &AppState) -> Result<Launch, String> {
         match mode {
             AccountMode::DeepSeek => write_deepseek_settings(&home_claude, &dir)?,
             AccountMode::Grok => write_grok_settings(&home_claude, &dir)?,
+            AccountMode::OpenUncensored => write_openuncensored_settings(&home_claude, &dir)?,
             _ => {}
         }
     }
@@ -334,6 +344,27 @@ mod tests {
         std::fs::remove_dir_all(&t).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn openuncensored_nastavenia_su_kopia_bez_smerovania() {
+        let t = tmp();
+        let (src, dst) = (t.join("s"), t.join("d"));
+        std::fs::create_dir_all(&src).unwrap();
+        let global = r#"{"theme":"dark","env":{"ANTHROPIC_BASE_URL":"x"},"apiKeyHelper":"y","model":"deepseek-v4.1-flash-1214-uncensored"}"#;
+        std::fs::write(src.join("settings.json"), global).unwrap();
+        ensure_config_dir(&dst, &src, true, &NOT_FOR_CLOUD).unwrap();
+        assert!(std::fs::symlink_metadata(dst.join("settings.json")).is_err());
+        // prípadný symlink sa nahradí, nesmie zapísať do globálneho súboru
+        std::os::unix::fs::symlink(src.join("settings.json"), dst.join("settings.json")).unwrap();
+        write_openuncensored_settings(&src, &dst).unwrap();
+        assert!(!std::fs::symlink_metadata(dst.join("settings.json")).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(src.join("settings.json")).unwrap(), global);
+        let copy: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dst.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(copy, serde_json::json!({"theme": "dark"}));
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
     #[test]
     fn hladanie_session_suboru() {
         let t = tmp();
@@ -361,8 +392,10 @@ mod tests {
         assert_eq!(AccountMode::parse("apiKey"), Some(AccountMode::ApiKey));
         assert_eq!(AccountMode::parse("deepseek"), Some(AccountMode::DeepSeek));
         assert_eq!(AccountMode::parse("grok"), Some(AccountMode::Grok));
+        assert_eq!(AccountMode::parse("openuncensored"), Some(AccountMode::OpenUncensored));
         assert_eq!(AccountMode::DeepSeek.as_str(), "deepseek");
         assert_eq!(AccountMode::Grok.as_str(), "grok");
+        assert_eq!(AccountMode::OpenUncensored.as_str(), "openuncensored");
         assert_eq!(AccountMode::parse("x"), None);
         assert_eq!(AccountMode::default_for("main"), AccountMode::Main);
         // klon začína vždy predplatným, aj keď je z neho Grok klon

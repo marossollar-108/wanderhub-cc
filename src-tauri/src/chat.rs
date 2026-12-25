@@ -362,7 +362,7 @@ fn last_usage(text: &str) -> Option<(u64, u64)> {
     None
 }
 
-/// Okno kontextu tak, ako ho vidí statusline: DeepSeek a Grok majú vlastné (prológ session),
+/// Okno kontextu tak, ako ho vidí statusline: cloudové režimy majú vlastné (prológ session),
 /// pri Claude platí okno modelu (appka drží autocompact na 350k pre 1M modely).
 fn context_window(env: &BTreeMap<String, String>, model: &str) -> Option<u64> {
     if env.contains_key("WHCC_DEEPSEEK_KEY") {
@@ -370,6 +370,9 @@ fn context_window(env: &BTreeMap<String, String>, model: &str) -> Option<u64> {
     }
     if env.contains_key("WHCC_GROK_KEY") {
         return env.get("WHCC_GROK_AUTOCOMPACT").and_then(|v| v.parse().ok());
+    }
+    if env.contains_key("WHCC_OU_KEY") {
+        return env.get("WHCC_OU_AUTOCOMPACT").and_then(|v| v.parse().ok());
     }
     Some(if model.contains("[1m]") { 350_000 } else { 200_000 })
 }
@@ -379,11 +382,15 @@ fn model_name(env: &BTreeMap<String, String>, model: &str) -> String {
     if !model.is_empty() {
         return model.to_string();
     }
-    env.get("WHCC_DEEPSEEK_MODEL").or_else(|| env.get("WHCC_GROK_MODEL")).cloned().unwrap_or_default()
+    env.get("WHCC_DEEPSEEK_MODEL")
+        .or_else(|| env.get("WHCC_GROK_MODEL"))
+        .or_else(|| env.get("WHCC_OU_MODEL"))
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Prostredie statusline: bez autocompact okna (to ide v JSON) a s `ANTHROPIC_*`, ktoré inak
-/// exportuje až prológ session — podľa nich statusline pozná DeepSeek/Grok aj zostatok.
+/// exportuje až prológ session — podľa nich statusline pozná cloudový režim aj zostatok.
 fn statusline_env(ctx: &StatusCtx, theme: &str) -> BTreeMap<String, String> {
     let mut env = ctx.env.clone();
     env.remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
@@ -398,6 +405,12 @@ fn statusline_env(ctx: &StatusCtx, theme: &str) -> BTreeMap<String, String> {
         env.insert("ANTHROPIC_AUTH_TOKEN".into(), key);
         env.insert("ANTHROPIC_BASE_URL".into(), "https://api.x.ai".into());
         if let Some(m) = env.get("WHCC_GROK_MODEL").cloned() {
+            env.insert("ANTHROPIC_MODEL".into(), m);
+        }
+    } else if let Some(key) = env.get("WHCC_OU_KEY").cloned() {
+        env.insert("ANTHROPIC_AUTH_TOKEN".into(), key);
+        env.insert("ANTHROPIC_BASE_URL".into(), "https://api.openuncensored.com".into());
+        if let Some(m) = env.get("WHCC_OU_MODEL").cloned() {
             env.insert("ANTHROPIC_MODEL".into(), m);
         }
     }
@@ -552,8 +565,11 @@ fn merge_rates(stream: &Value, usage: Option<Value>) -> Value {
 static USAGE_CACHE: Mutex<Option<(String, std::time::Instant, Option<Value>)>> = Mutex::new(None);
 
 fn cached_usage_rates(ctx: &StatusCtx) -> Option<Value> {
-    if ctx.env.contains_key("WHCC_DEEPSEEK_KEY") || ctx.env.contains_key("WHCC_GROK_KEY") {
-        return None; // DeepSeek/Grok limity 5h/7d nemajú
+    if ctx.env.contains_key("WHCC_DEEPSEEK_KEY")
+        || ctx.env.contains_key("WHCC_GROK_KEY")
+        || ctx.env.contains_key("WHCC_OU_KEY")
+    {
+        return None; // cloudové režimy limity 5h/7d nemajú
     }
     let dir = config_dir_of(&ctx.env);
     let key = dir.to_string_lossy().into_owned();
@@ -835,6 +851,11 @@ mod tests {
         grok.insert("WHCC_GROK_KEY".to_string(), "k".to_string());
         grok.insert("WHCC_GROK_AUTOCOMPACT".to_string(), "500000".to_string());
         assert_eq!(context_window(&grok, "grok-4.7"), Some(500_000));
+
+        let mut ou = BTreeMap::new();
+        ou.insert("WHCC_OU_KEY".to_string(), "k".to_string());
+        ou.insert("WHCC_OU_AUTOCOMPACT".to_string(), "786432".to_string());
+        assert_eq!(context_window(&ou, "deepseek-v4.1-flash-1214-uncensored"), Some(786_432));
 
         let claude = BTreeMap::new();
         assert_eq!(context_window(&claude, "claude-opus-4-1"), Some(200_000));

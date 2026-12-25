@@ -78,11 +78,11 @@ export const pinUnlock = (pin) => invoke('pin_unlock', { pin });
 export const pinLock = () => invoke('pin_lock');
 // 🔒 vyžadujú odomknutý PIN
 export const accountSetMode = (mode) => invoke('account_set_mode', { mode });
-// key = null zmaže kľúč; provider = 'anthropic' | 'deepseek' | 'grok'
+// key = null zmaže kľúč; provider = 'anthropic' | 'deepseek' | 'grok' | 'openuncensored'
 export const apiKeySet = (key, provider) => invoke('api_key_set', { key, provider });
 export const accountStatus = () => invoke('account_status');
 export const accountLogout = () => invoke('account_logout');
-// provider = 'claude' | 'deepseek' | 'grok'; apiKey = DeepSeek/Grok kľúč pre nový klon (môže byť null)
+// provider = 'claude' | 'deepseek' | 'grok' | 'openuncensored'; apiKey = DeepSeek/Grok/OpenUncensored kľúč pre nový klon (môže byť null)
 export const profileClone = (name, color, provider, apiKey) => invoke('profile_clone', { name, color, provider, apiKey });
 
 // --- Remote z mobilu (v5) ---

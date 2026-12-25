@@ -2,7 +2,7 @@
 // `updateState` je immutable, uloženie je debounced (500 ms).
 import { useSyncExternalStore } from 'react';
 import { stateLoad, stateSave } from './api.js';
-import { DEFAULT_DEEPSEEK_MODEL, DEFAULT_GROK_MODEL } from './profileLabel.js';
+import { DEFAULT_DEEPSEEK_MODEL, DEFAULT_GROK_MODEL, DEFAULT_OPENUNCENSORED_MODEL } from './profileLabel.js';
 
 const SAVE_DELAY_MS = 500;
 
@@ -20,6 +20,7 @@ export function defaultState() {
       launchersDir: '~/Documents/GitHub/claudecode-setup/terminal',
       deepseekModel: DEFAULT_DEEPSEEK_MODEL, // len pre režim účtu DeepSeek
       grokModel: DEFAULT_GROK_MODEL, // len pre režim účtu Grok
+      openuncensoredModel: DEFAULT_OPENUNCENSORED_MODEL, // len pre režim účtu OpenUncensored
       // Remote z mobilu: server beží od štartu, port vyberie Rust pri prvom spustení
       remote: {
         enabled: true,

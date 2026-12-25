@@ -18,6 +18,7 @@ pub enum KeyProvider {
     Anthropic,
     DeepSeek,
     Grok,
+    OpenUncensored,
 }
 
 impl KeyProvider {
@@ -26,6 +27,7 @@ impl KeyProvider {
             None | Some("anthropic") => Ok(Self::Anthropic),
             Some("deepseek") => Ok(Self::DeepSeek),
             Some("grok") => Ok(Self::Grok),
+            Some("openuncensored") => Ok(Self::OpenUncensored),
             Some(_) => Err("Neznámy poskytovateľ API kľúča.".into()),
         }
     }
@@ -35,6 +37,7 @@ impl KeyProvider {
             Self::Anthropic => format!("{profile_id}-api-key"),
             Self::DeepSeek => format!("{profile_id}-deepseek-key"),
             Self::Grok => format!("{profile_id}-grok-key"),
+            Self::OpenUncensored => format!("{profile_id}-openuncensored-key"),
         }
     }
 }
@@ -173,6 +176,10 @@ pub fn read_grok_key(app: &AppState) -> Result<Option<String>, String> {
     read_key(app, KeyProvider::Grok)
 }
 
+pub fn read_openuncensored_key(app: &AppState) -> Result<Option<String>, String> {
+    read_key(app, KeyProvider::OpenUncensored)
+}
+
 /// Uloží DeepSeek kľúč pre iný profil (hlavná appka zakladá klon).
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn store_deepseek_key(profile_id: &str, key: &str) -> Result<(), String> {
@@ -185,6 +192,14 @@ pub fn store_deepseek_key(profile_id: &str, key: &str) -> Result<(), String> {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn store_grok_key(profile_id: &str, key: &str) -> Result<(), String> {
     entry(profile_id, KeyProvider::Grok)?
+        .set_password(key)
+        .map_err(|_| "Uloženie do Keychainu zlyhalo.".to_string())
+}
+
+/// Uloží OpenUncensored kľúč pre iný profil (hlavná appka zakladá klon).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn store_openuncensored_key(profile_id: &str, key: &str) -> Result<(), String> {
+    entry(profile_id, KeyProvider::OpenUncensored)?
         .set_password(key)
         .map_err(|_| "Uloženie do Keychainu zlyhalo.".to_string())
 }
@@ -254,6 +269,7 @@ pub struct SecureStatus {
     api_key_set: bool,
     deepseek_key_set: bool,
     grok_key_set: bool,
+    openuncensored_key_set: bool,
     locked_seconds: u64,
 }
 
@@ -275,6 +291,7 @@ pub async fn secure_status(handle: tauri::AppHandle) -> Result<SecureStatus, Str
             api_key_set: read_api_key(&app).map(|k| k.is_some()).unwrap_or(false),
             deepseek_key_set: read_deepseek_key(&app).map(|k| k.is_some()).unwrap_or(false),
             grok_key_set: read_grok_key(&app).map(|k| k.is_some()).unwrap_or(false),
+            openuncensored_key_set: read_openuncensored_key(&app).map(|k| k.is_some()).unwrap_or(false),
             locked_seconds: locked_seconds(&f, now_secs()),
         })
     })
@@ -409,10 +426,12 @@ mod tests {
         assert_eq!(KeyProvider::parse(None).unwrap(), KeyProvider::Anthropic);
         assert_eq!(KeyProvider::parse(Some("deepseek")).unwrap(), KeyProvider::DeepSeek);
         assert_eq!(KeyProvider::parse(Some("grok")).unwrap(), KeyProvider::Grok);
+        assert_eq!(KeyProvider::parse(Some("openuncensored")).unwrap(), KeyProvider::OpenUncensored);
         assert!(KeyProvider::parse(Some("iny")).is_err());
         assert_eq!(KeyProvider::Anthropic.account("firma-1a2b"), "firma-1a2b-api-key");
         assert_eq!(KeyProvider::DeepSeek.account("firma-1a2b"), "firma-1a2b-deepseek-key");
         assert_eq!(KeyProvider::Grok.account("firma-1a2b"), "firma-1a2b-grok-key");
+        assert_eq!(KeyProvider::OpenUncensored.account("firma-1a2b"), "firma-1a2b-openuncensored-key");
     }
 
     #[test]
