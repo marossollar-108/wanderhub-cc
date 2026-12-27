@@ -1,58 +1,58 @@
 # WanderHUB CC
 
-Malá desktopová appka pre **macOS a Linux (Ubuntu/GNOME)** **len na Claude Code**: taby so sessionami, témy
-terminálu, šablóny promptov a nastavenia účtu. Nič iné (žiadny bežný terminál,
-konzultácie ani prehliadač ako vo WanderHUB).
+A small desktop app for **macOS and Linux (Ubuntu/GNOME)** **for Claude Code only**: session tabs,
+terminal themes, prompt templates and account settings. Nothing else (no regular terminal,
+consultations or browser like WanderHUB).
 
-**Jedna appka = jedno predplatné.** Z hlavnej appky si jedným kliknutím vytvoríš
-ďalšie (`CC Firma.app`, `CC Teatro.app`, …). Každá má vlastné prihlásenie, farbu
-v Docku, taby aj PIN a bežia naraz vedľa seba.
+**One app = one subscription.** From the main app you can create more with one click
+(`CC Firma.app`, `CC Teatro.app`, …). Each has its own login, Dock colour, tabs and PIN,
+and they run side by side.
 
-- Tauri v2 (Rust) + React 18 + xterm.js 5.5 s WebGL vykresľovaním
-- `.app` má ~7 MB
-- Technický kontrakt (príkazy, dáta, správanie): [`docs/spec.md`](docs/spec.md)
+- Tauri v2 (Rust) + React 18 + xterm.js 5.5 with WebGL rendering
+- The `.app` is ~7 MB
+- Technical contract (commands, data, behaviour): [`docs/spec.md`](docs/spec.md)
 
 ---
 
-## Inštalácia na Mac
+## Installing on Mac
 
-### Hotová appka z GitHubu (odporúčané)
+### Prebuilt app from GitHub (recommended)
 
-Appku pre Mac (Apple Silicon aj Intel) builduje **GitHub Actions** pri každom pushi kódu do
-`main` (workflow `.github/workflows/macos.yml`) a nahrá ju do priebežného releasu
-**`macos-latest`**. Netreba Xcode, Node ani Rust, stačí Claude Code CLI a `gh` prihlásené
-GitHub účtom, ktorý má prístup k tomuto repu.
+The Mac app (Apple Silicon and Intel) is built by **GitHub Actions** on every push to
+`main` (workflow `.github/workflows/macos.yml`) and uploaded to the rolling release
+**`macos-latest`**. No Xcode, Node or Rust needed — only the Claude Code CLI and `gh`
+logged in with your GitHub account.
 
 ```bash
-brew install gh          # alebo inštalátor z https://cli.github.com
-gh auth login            # len raz
-rm -rf "/Applications/WanderHUB CC.app"     # len ak tam už je stará appka
+brew install gh          # or the installer from https://cli.github.com
+gh auth login            # once
+rm -rf "/Applications/WanderHUB CC.app"     # only if an old app is already there
 gh release download macos-latest -R marossollar-108/wanderhub-cc -p '*.zip' --clobber -D ~/Downloads
 ditto -x -k ~/Downloads/WanderHUB.CC_universal.app.zip /Applications
 xattr -cr "/Applications/WanderHUB CC.app"
 open "/Applications/WanderHUB CC.app"
 ```
 
-Ďalšie verzie si appka nájde sama: pri štarte a každých 10 minút pozrie release a ak je
-novší, ukáže lištu **Aktualizovať**. Po kliknutí počká, kým Claude v žiadnom tabe
-nepracuje, potom vymení appku v `/Applications`, nakopíruje
-nový program aj do klonov a reštartuje sa (heslo netreba). macOS sa potom môže raz opýtať
-na prístup ku Keychainu: daj **Vždy povoliť**.
+Subsequent versions find themselves: on startup and every 10 minutes the app checks the
+release and, if there is a newer one, shows an **Update** bar. After you click it, it waits
+until Claude is not working in any tab, then replaces the app in `/Applications`, copies the
+new binary into the clones too, and restarts (no password needed). macOS may then ask once
+for Keychain access: choose **Always Allow**.
 
-### Build zo zdrojového kódu
+### Building from source
 
-#### 1. Požiadavky (raz na počítač)
+#### 1. Requirements (once per computer)
 
-| čo | ako overiť | ako nainštalovať |
+| what | how to check | how to install |
 |---|---|---|
 | Xcode Command Line Tools | `xcode-select -p` | `xcode-select --install` |
-| Node.js 20+ | `node -v` | https://nodejs.org alebo `brew install node` |
-| Rust | `cargo -V` | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh -s -- -y` a potom otvor nový terminál |
+| Node.js 20+ | `node -v` | https://nodejs.org or `brew install node` |
+| Rust | `cargo -V` | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh -s -- -y` and then open a new terminal |
 | Claude Code CLI | `claude --version` | https://code.claude.com/docs/en/setup |
 
-`claude` musí byť dostupný v **login shelli** (`zsh -l`). Appka ho spúšťa práve tak.
+`claude` must be available in the **login shell** (`zsh -l`). That is how the app launches it.
 
-#### 2. Stiahnutie a build
+#### 2. Clone and build
 
 ```bash
 cd ~/Documents/GitHub
@@ -62,276 +62,311 @@ npm install
 npm run release
 ```
 
-`npm run release` zbuildí appku a nainštaluje ju ako **`/Applications/WanderHUB CC.app`**.
-Prvý build trvá pár minút (kompiluje sa Rust), ďalšie sú rýchle.
+`npm run release` builds the app and installs it as **`/Applications/WanderHUB CC.app`**.
+The first build takes a few minutes (Rust compiles), later ones are fast.
 
-### Prvé spustenie
+### First launch
 
-1. Otvor **WanderHUB CC** z Applications alebo cez Spotlight.
-2. Cmd+T (alebo „+“) → vyber priečinok projektu → spustí sa Claude Code.
-3. Claude sa pri novom priečinku opýta, či mu dôveruješ. To potvrdzuješ ty.
-4. Hlavná appka používa **tvoj bežný účet z `~/.claude`**, takže nie je čo nastavovať.
+1. Open **WanderHUB CC** from Applications or via Spotlight.
+2. Cmd+T (or “+”) → choose a project folder → Claude Code starts.
+3. For a new folder, Claude asks whether you trust it. You confirm that.
+4. The main app uses **your regular account from `~/.claude`**, so there is nothing to set up.
 
 ---
 
-## Inštalácia na Linux (Ubuntu / GNOME)
+## Installing on Linux (Ubuntu / GNOME)
 
-Linux balíčky (`.deb` a AppImage) builduje **GitHub Actions** pri každom pushi kódu do
-`main` (workflow `.github/workflows/linux.yml`) a nahrá ich do priebežného releasu
-**`linux-latest`**. Na Ubuntu netreba Rust ani Node.
+Linux packages (`.deb` and AppImage) are built by **GitHub Actions** on every push to
+`main` (workflow `.github/workflows/linux.yml`) and uploaded to the rolling release
+**`linux-latest`**. No Rust or Node needed on Ubuntu.
 
 ### 1. Claude Code CLI
 
 ```bash
-curl -fsSL https://claude.ai/install.sh | bash      # alebo podľa https://code.claude.com/docs/en/setup
+curl -fsSL https://claude.ai/install.sh | bash      # or per https://code.claude.com/docs/en/setup
 claude --version
 ```
 
-### 2. Stiahnutie a inštalácia
+### 2. Download and install
 
-Repo je súkromné, takže na stiahnutie treba `gh` prihlásené tvojím GitHub účtom:
+The repo is public, so you can also download the release from GitHub → **Releases → linux-latest**; with `gh` logged in to your GitHub account:
 
 ```bash
-sudo apt install gh && gh auth login                # len raz
+sudo apt install gh && gh auth login                # once
 gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.deb' --clobber
 sudo apt install ./WanderHUB.CC_amd64.deb
 ```
 
-Ďalšie verzie si appka nájde sama: pri štarte a každých 10 minút pozrie release a ak je
-novší, ukáže lištu **Aktualizovať**. Po kliknutí počká, kým Claude v žiadnom tabe
-nepracuje, potom sa nainštaluje (heslo do okna) a appka sa reštartuje. Ručne je
-to ten istý príkaz (bez `gh auth login`), spustený v tom istom priečinku, a appku potom
-zavri a znova otvor. Každý build má vyššiu verziu (`0.1.<číslo behu>`),
-takže `apt` ho vždy nainštaluje. Ktorá je nainštalovaná: `dpkg -l wander-hub-cc`.
+Subsequent versions find themselves: on startup and every 10 minutes the app checks the
+release and, if there is a newer one, shows an **Update** bar. After you click it, it waits
+until Claude is not working in any tab, then installs itself (password prompt) and restarts.
+Manually it is the same command (without `gh auth login`), run in the same folder, and then
+close and reopen the app. Every build has a higher version (`0.1.<run number>`),
+so `apt` always installs it. Which one is installed: `dpkg -l wander-hub-cc`.
 
-`apt` doinštaluje aj `xclip` a `wl-clipboard` (Claude Code cez ne číta obrázky zo
-schránky) a písma `fonts-noto-color-emoji` a `fonts-symbola` (bez nich sú namiesto
-emoji a znakov `⎿` štvorčeky). Appku nájdeš v ponuke aplikácií ako **WanderHUB CC**.
+`apt` also installs `xclip` and `wl-clipboard` (Claude Code reads clipboard images through
+them) and the fonts `fonts-noto-color-emoji` and `fonts-symbola` (without them, emoji and
+the `⎿` character show as boxes). The app appears in the applications menu as **WanderHUB CC**.
 
-Bez inštalácie (AppImage):
+Without installation (AppImage):
 ```bash
 gh release download linux-latest -R marossollar-108/wanderhub-cc -p '*.AppImage' --clobber
 chmod +x WanderHUB.CC_amd64.AppImage && ./WanderHUB.CC_amd64.AppImage
 ```
-AppImage drž na trvalom mieste (napr. `~/Apps/`). Klony naň ukazujú. Meno súboru je
-bez verzie, takže nová verzia stiahnutá na to isté miesto ho len nahradí.
+Keep the AppImage in a permanent place (e.g. `~/Apps/`). Clones point to it. The filename has
+no version, so a new version downloaded to the same place simply replaces it.
 
-Release môžeš stiahnuť aj ručne: GitHub → repo → **Releases → linux-latest**.
+You can also download the release manually: GitHub → repo → **Releases → linux-latest**.
 
-### 3. Rozdiely oproti Macu
+### 3. Differences from the Mac
 
-- **Klon** pre ďalšie predplatné nie je kópia appky, ale **spúšťač „CC <meno>“** v ponuke
-  aplikácií (`~/.local/share/applications/wanderhub-cc-<id>.desktop`) s vlastnou
-  ikonou. Postup v Nastaveniach je rovnaký ako nižšie.
-- **API kľúč** ide do **GNOME Keyring** (namiesto Keychainu).
-- **Skratky** sú s Ctrl+Shift (tabuľka v časti Ovládanie). Ctrl+C ostáva prerušením
-  v claude.
-- claude sa spúšťa cez tvoj `$SHELL` (bash/zsh); pri fish a pod. cez `/bin/bash`.
+- A **clone** for another subscription is not a copy of the app but a **launcher “CC <name>”**
+  in the applications menu (`~/.local/share/applications/wanderhub-cc-<id>.desktop`) with its
+  own icon. The procedure in Settings is the same as below.
+- The **API key** goes into the **GNOME Keyring** (instead of the Keychain).
+- **Shortcuts** use Ctrl+Shift (table in the Controls section). Ctrl+C remains interrupt
+  in claude.
+- claude is launched through your `$SHELL` (bash/zsh); with fish etc. through `/bin/bash`.
 
 ---
 
-## Ďalšie predplatné = klon appky
+## Another subscription = a clone of the app
 
-1. V hlavnej appke: **Nastavenia → Účet a predplatné 🔒**.
-2. Pri prvom otvorení si nastav **PIN** (4–8 číslic). Sekcia sa ním odomyká.
-3. Dole v **„Vytvoriť klon appky“** nechaj typ **Claude** a zadaj meno (napr. `Firma`;
-   predponu „CC“ nepíš, appka ju pridá sama) a farbu.
-4. Vznikne **`/Applications/CC Firma.app`** s farebnou bodkou na ikone. Klikni „Otvoriť“.
-5. V novej appke: Nastavenia → Účet → **nastav jej vlastný PIN**. Každá appka má svoj.
-6. Režim je už vopred **„Vlastné predplatné“**. Klikni **„Prihlásiť sa“**: otvorí sa tab
-   „Prihlásenie“ a prehliadač.
-7. ⚠️ **Prehliadač musí byť prihlásený tým druhým účtom.** Ak si na claude.ai prihlásená
-   hlavným účtom, pred potvrdením sa odhlás, alebo skopíruj odkaz z tabu „Prihlásenie“
-   do anonymného okna.
-8. Over cez **„Skontrolovať prihlásenie“**, že ukazuje správny e-mail.
+1. In the main app: **Settings → Account and subscription 🔒**.
+2. The first time, set a **PIN** (4–8 digits). The section unlocks with it.
+3. At the bottom under **“Create app clone”**, keep type **Claude**, enter a name (e.g. `Firma`;
+   don't write the “CC” prefix, the app adds it) and a colour.
+4. **`/Applications/CC Firma.app`** is created with a coloured dot on the icon. Click “Open”.
+5. In the new app: Settings → Account → **set its own PIN**. Each app has its own.
+6. The mode is already **“Own subscription”**. Click **“Sign in”**: a “Sign in” tab and the
+   browser open.
+7. ⚠️ **The browser must be signed in with that other account.** If you are signed in to
+   claude.ai with the main account, sign out before confirming, or copy the link from the
+   “Sign in” tab into an anonymous window.
+8. Use **“Check sign-in”** to verify it shows the correct e-mail.
 
-### Režimy účtu
+### Account modes
 
-| režim | čo použije | kedy |
+| mode | what it uses | when |
 |---|---|---|
-| **Hlavný účet** | `~/.claude` a existujúce prihlásenie | hlavná appka |
-| **Vlastné predplatné** | samostatný priečinok Claude Code len pre túto appku; prihlásenie je oddelené | klony |
-| **API kľúč** | Anthropic API kľúč z Keychainu, platí sa podľa spotreby | voliteľne |
-| **DeepSeek** | Claude Code na modeli DeepSeek, kľúč z Keychainu, platí sa podľa spotreby | DeepSeek klon |
-| **Grok** | Claude Code na modeli Grok od xAI, kľúč z Keychainu, platí sa podľa spotreby | Grok klon |
+| **Main account** | `~/.claude` and the existing login | main app |
+| **Own subscription** | a separate Claude Code folder just for this app; the login is separate | clones |
+| **API key** | Anthropic API key from the Keychain, pay per usage | optional |
+| **DeepSeek** | Claude Code on a DeepSeek model, key from the Keychain, pay per usage | DeepSeek clone |
+| **Grok** | Claude Code on xAI's Grok model, key from the Keychain, pay per usage | Grok clone |
+| **OpenUncensored** | Claude Code on an OpenUncensored model, key from the Keychain, pay per usage | OpenUncensored clone |
 
-- Zmena režimu platí pre **nové** taby. Otvorené taby bežia ďalej po starom.
-- API kľúč sa ukladá do **Keychainu macOS**, nikdy do súborov appky. Pri prvom tabe
-  sa claude raz opýta, či ho smie použiť.
+- Mode changes apply to **new** tabs. Open tabs keep running as before.
+- The API key is stored in the **macOS Keychain**, never in the app's files. On the first tab,
+  claude asks once whether it may use it.
 
-### Čo majú appky spoločné a čo nie
+### What apps share and what they don't
 
-Klony v režime „Vlastné predplatné“ zdieľajú z `~/.claude` (cez symlinky) tvoje
+Clones in “Own subscription” mode share from `~/.claude` (via symlinks) your
 `CLAUDE.md`, `rules`, `skills`, `agents`, `commands`, `hooks`, `settings.json`,
-`plugins`, `themes` a `projects` (história konverzácií a pamäť). Oddelené ostáva
-**prihlásenie** (`.claude.json` a Keychain). Vypína sa to v Nastavenia → Všeobecné →
-„Zdieľať moje pravidlá…“.
+`plugins`, `themes` and `projects` (conversation history and memory). What stays separate is
+the **login** (`.claude.json` and the Keychain). You can turn this off in Settings → General →
+“Share my rules…”.
 
-### DeepSeek klon
+### DeepSeek clone
 
-Claude Code vie bežať aj na modeli DeepSeek. Funguje to len cez **API kľúč** a účtuje sa
-podľa spotreby u DeepSeeku, predplatné Claude sa nepoužíva.
+Claude Code can also run on a DeepSeek model. It works only through an **API key** and is
+billed per usage at DeepSeek; your Claude subscription is not used.
 
-1. Kľúč si vytvor na [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys).
-2. V hlavnej appke: **Nastavenia → Účet a predplatné 🔒 → Vytvoriť klon appky**, typ **DeepSeek**.
-   Meno a farba sa predvyplnia, kľúč vlož do poľa a vytvor appku. Keď kľúč ešte nemáš,
-   nechaj pole prázdne a doplníš ho v klone (Nastavenia → Účet, tam treba nastaviť PIN).
-3. Otvor **CC DeepSeek**. Na Macu sa systém pri prvom použití kľúča opýta na prístup ku
-   Keychainu, daj „Vždy povoliť“ (otázka sa môže vrátiť po aktualizácii).
-4. Prvý tab prejde úvodnými obrazovkami Claude Code (štýl, bezpečnostné upozornenie,
-   dôvera priečinku, prípadne súhlas s režimom bez povolení). Prihlásenie netreba.
+1. Create a key at [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys).
+2. In the main app: **Settings → Account and subscription 🔒 → Create app clone**, type **DeepSeek**.
+   Name and colour are prefilled; paste the key into the field and create the app. If you don't
+   have the key yet, leave the field empty and add it in the clone (Settings → Account, a PIN is
+   needed there).
+3. Open **CC DeepSeek**. On the Mac the system asks for Keychain access the first time the key
+   is used; choose “Always Allow” (the question may come back after an update).
+4. The first tab goes through Claude Code's intro screens (style, security warning, folder
+   trust, and possibly consent to the no-permissions mode). No sign-in needed.
 
-- **Model** prepneš v klone: Nastavenia → Účet → Model DeepSeek. Default je **Flash** (lacnejší,
-  odporúča ho návod DeepSeeku), **V4 Pro** je silnejší a drahší a nespracuje obrázky.
-  Subagenti idú vždy na Flash.
-- Režim **DeepSeek** sa dá zapnúť aj v existujúcej appke, je to štvrtá karta v „Režim účtu“.
-  Bez uloženého kľúča sa v ňom žiadny tab nespustí, takže omylový klik nič neodošle.
-- Klon zdieľa pravidlá, skilly a agentov z `~/.claude`, **nie však `projects`**: pamäť
-  projektov a prepisy konverzácií na DeepSeek neodchádzajú. Sessiony ostávajú v
-  `claude-deepseek/` a spúšťače v tomto režime vždy začínajú novú konverzáciu.
-- `settings.json` dostane klon ako kópiu bez `env`, `apiKeyHelper` a `model`, obnoví sa pri
-  každom novom tabe. Zmena cez `/model` preto platí len do konca session a do `~/.claude`
-  sa nezapíše; trvalý výber modelu je v Nastaveniach.
-- ⚠️ **Všetko, čo session prečíta alebo spustí, odchádza na servery DeepSeeku v Číne**
-  (kód, `.env`, výstupy príkazov, aj tvoje `CLAUDE.md` a pravidlá, ktoré sú súčasťou každej
-  session) a ich
-  [zásady](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) nevylučujú
-  tréning na týchto dátach. Nepúšťaj ho na repá s osobnými údajmi ani s tajomstvami.
-  Pravidlá vypneš v klone cez Nastavenia → Všeobecné → „Zdieľať moje pravidlá…“ ešte pred
-  prvým tabom, neskôr už vzniknuté odkazy ostávajú.
+- You switch the **model** in the clone: Settings → Account → Model DeepSeek. The default is
+  **Flash** (cheaper, recommended by DeepSeek's guide); **V4 Pro** is stronger and more
+  expensive and does not process images. Subagents always go to Flash.
+- **DeepSeek** mode can also be enabled in an existing app — it is the fourth card in “Account
+  mode”. Without a stored key no tab starts in it, so an accidental click sends nothing.
+- The clone shares rules, skills and agents from `~/.claude`, **but not `projects`**: project
+  memory and conversation transcripts do not go to DeepSeek. Sessions stay in
+  `claude-deepseek/` and launchers in this mode always start a new conversation.
+- The clone gets `settings.json` as a copy without `env`, `apiKeyHelper` and `model`,
+  refreshed on every new tab. A change via `/model` therefore lasts only until the end of the
+  session and is not written to `~/.claude`; the permanent model choice is in Settings.
+- ⚠️ **Everything the session reads or runs goes to DeepSeek's servers in China**
+  (code, `.env`, command output, and your `CLAUDE.md` and rules, which are part of every
+  session) and their
+  [policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) does not rule out
+  training on that data. Do not use it on repos with personal data or secrets.
+  You can turn rules off in the clone via Settings → General → “Share my rules…” before the
+  first tab; links created later stay.
 
-### Grok klon
+### Grok clone
 
-Claude Code vie bežať aj na modeli Grok od xAI. Funguje to len cez **xAI API kľúč**
-s kreditom z [console.x.ai](https://console.x.ai); **SuperGrok/X Premium predplatné sa
-v Claude Code použiť nedá**. xAI na to ponúka Anthropic-kompatibilný endpoint
-`https://api.x.ai`, ktorý však označil ako **deprecated** — môže prestať fungovať.
+Claude Code can also run on xAI's Grok model. It works only through an **xAI API key**
+with credit from [console.x.ai](https://console.x.ai); **the SuperGrok/X Premium subscription
+cannot be used in Claude Code**. For this, xAI offers an Anthropic-compatible endpoint
+`https://api.x.ai`, but it has marked it as **deprecated** — it may stop working.
 
-1. V hlavnej appke: **Nastavenia → Účet a predplatné 🔒 → Vytvoriť klon appky**, typ **Grok**.
-   Meno a farba sa predvyplnia, kľúč vlož do poľa a vytvor appku.
-2. Otvor **CC Grok**; prvý tab prejde úvodnými obrazovkami Claude Code. Prihlásenie netreba.
-3. **Model** prepneš v klone: Nastavenia → Účet → Model Grok. Default je **`grok-4.7`**
-   (500k kontext), na výber aj **`grok-4.3`** (1M) a **`grok-build-0.1`** (256k). Všetky
-   sloty (vrátane subagentov) idú na zvolený model; okno kontextu a autocompact sa nastavia
-   podľa modelu.
+1. In the main app: **Settings → Account and subscription 🔒 → Create app clone**, type **Grok**.
+   Name and colour are prefilled; paste the key into the field and create the app.
+2. Open **CC Grok**; the first tab goes through Claude Code's intro screens. No sign-in needed.
+3. You switch the **model** in the clone: Settings → Account → Model Grok. The default is
+   **`grok-4.7`** (500k context); **`grok-4.3`** (1M) and **`grok-build-0.1`** (256k) are also
+   available. All slots (including subagents) go to the chosen model; the context window and
+   autocompact are set per model.
 
-- Režim **Grok** je piata karta v „Režim účtu“ aj v existujúcej appke. Bez uloženého kľúča
-  sa v ňom žiadny tab nespustí.
-- Rovnako ako DeepSeek nedostane `projects` — pamäť projektov a prepisy konverzácií na xAI
-  neodchádzajú. Sessiony ostávajú v `claude-grok/` a spúšťače začínajú novú konverzáciu.
-- `settings.json` dostane klon ako kópiu bez `env`, `apiKeyHelper` a `model`.
-- Claude Code posiela xAI aj rolu `system` v `messages`, ktorú xAI odmieta. Appka preto
-  pri Grok relácii spustí malý lokálny proxy (`grok-proxy.cjs` v `claude-grok/`), ktorý
-  ju presunie do `system`; potrebuje `node` a `curl` (na Macu bývajú). Bez nich Grok
-  funguje len na obyčajný chat, nie na skilly.
-- ⚠️ Všetko, čo session prečíta alebo spustí, odchádza na servery xAI. Nepúšťaj ho na repá
-  s osobnými údajmi ani s tajomstvami.
+- **Grok** mode is the fifth card in “Account mode” in an existing app too. Without a stored key
+  no tab starts in it.
+- Like DeepSeek, it does not get `projects` — project memory and conversation transcripts do not
+  go to xAI. Sessions stay in `claude-grok/` and launchers start a new conversation.
+- The clone gets `settings.json` as a copy without `env`, `apiKeyHelper` and `model`.
+- Claude Code also sends the `system` role in `messages` to xAI, which xAI rejects. The app
+  therefore starts a small local proxy for a Grok session (`grok-proxy.cjs` in `claude-grok/`)
+  that moves it into `system`; it needs `node` and `curl` (usually present on a Mac). Without
+  them Grok works only for plain chat, not skills.
+- ⚠️ Everything the session reads or runs goes to xAI's servers. Do not use it on repos with
+  personal data or secrets.
+
+### OpenUncensored clone
+
+Claude Code can also run on models from [OpenUncensored](https://openuncensored.com/). It works
+only through an **OpenUncensored API key** (`ou-…`) with prepaid credit from
+[openuncensored.com/credits](https://openuncensored.com/credits), billed per usage at provider
+rates. OpenUncensored is a router — it exposes an Anthropic-compatible API at
+`https://api.openuncensored.com`, so no local proxy is needed.
+
+1. In the main app: **Settings → Account and subscription 🔒 → Create app clone**, type
+   **OpenUncensored**. Name and colour are prefilled; paste the key into the field and create
+   the app.
+2. Open **CC OpenUncensored**; the first tab goes through Claude Code's intro screens. No
+   sign-in needed.
+3. You switch the **model** in the clone: Settings → Account → Model OpenUncensored. The default
+   is **`deepseek-v4.1-flash-1214-uncensored`** (1M context, $0.33 / $1.32 per 1M tokens); also
+   available are its `-thinking` variant, **`glm-5.3-flash-uncensored`** (1M, $0.11 / $0.45) and
+   **`kimi-k3.1-pro-uncensored`** (1M, $2.25 / $4.50). All slots (including subagents) go to the
+   chosen model; the context window and autocompact are set per model.
+
+- **OpenUncensored** mode is also a card in “Account mode” in an existing app. Without a stored
+  key no tab starts in it.
+- Like DeepSeek and Grok, it does not get `projects` — project memory and conversation
+  transcripts do not go to OpenUncensored. Sessions stay in `claude-openuncensored/` and
+  launchers start a new conversation.
+- The clone gets `settings.json` as a copy without `env`, `apiKeyHelper` and `model`.
+- By default the API may fall back to another model if the requested one fails
+  (`routing.allow_fallbacks`).
+- ⚠️ Everything the session reads or runs goes to OpenUncensored and its model providers. Do
+  not use it on repos with personal data or secrets.
 
 ---
 
-## Spúšťače projektov (KOMPAS, chobotniciari, LAMAON, universal…)
+## Project launchers (KOMPAS, chobotniciari, LAMAON, universal…)
 
-Tab môže namiesto holého Claude Code spustiť **tvoj spúšťací skript** z repa
-[`claudecode-setup`](https://github.com/marossollar-108/claudecode-setup) (`terminal/`).
-Skript si spraví všetko sám ako v obyčajnom termináli: `git pull`, farebnú paletu,
-prompt s deploy politikou, `--effort max`, autocompact, napojenie na poslednú
-konverzáciu (`~/.cc-continue.sh`) aj menu výberu projektu.
+A tab can run **your launcher script** from the
+[`claudecode-setup`](https://github.com/marossollar-108/claudecode-setup) repo (`terminal/`)
+instead of a bare Claude Code. The script does everything itself as in a normal terminal:
+`git pull`, colour palette, prompt with deploy policy, `--effort max`, autocompact, hooking up
+to the last conversation (`~/.cc-continue.sh`) and a project-selection menu.
 
-- **Nový tab → „Spúšťač“** → vyber kartu (KOMPAS, chobotniciari, LAMAON, universal, basic),
-  voliteľne dopíš **argumenty** (napr. `teatro-cinema` alebo `ocean lamatax` pre
-  universal, `nova` pre novú konverzáciu v KOMPASe).
-- Tab so spúšťačom má pri mene **▸**. Pravý klik → „Upraviť argumenty…“.
-- Skripty sú **spoločné pre macOS aj Linux** (cesty cez `$HOME`, PATH podľa systému).
-  Zmenu v skripte stačí spraviť raz v `claudecode-setup` a `git pull` na druhom stroji.
-- Beží pod účtom danej appky. V klone s vlastným predplatným teda skript používa jeho prihlásenie.
-- Priečinok so skriptmi: **Nastavenia → Všeobecné → „Priečinok so spúšťačmi“**
-  (predvolene `~/Documents/GitHub/claudecode-setup/terminal`; „Skontrolovať“ ukáže, čo našiel).
+- **New tab → “Launcher”** → pick a card (KOMPAS, chobotniciari, LAMAON, universal, basic),
+  optionally add **arguments** (e.g. `teatro-cinema` or `ocean lamatax` for
+  universal, `nova` for a new conversation in KOMPAS).
+- A launcher tab has **▸** next to its name. Right-click → “Edit arguments…”.
+- The scripts are **shared between macOS and Linux** (paths via `$HOME`, PATH per system).
+  A script change only needs to be made once in `claudecode-setup` and `git pull`ed on the
+  other machine.
+- They run under the app's account. In a clone with its own subscription the script therefore
+  uses its login.
+- Scripts folder: **Settings → General → “Launchers folder”**
+  (default `~/Documents/GitHub/claudecode-setup/terminal`; “Check” shows what it found).
 
-**Na Linuxe** si najprv naklonuj repo so skriptmi:
+**On Linux**, first clone the repo with the scripts:
 ```bash
 git clone git@github.com:marossollar-108/claudecode-setup.git ~/Documents/GitHub/claudecode-setup
 ```
 
-**Nový spúšťač** = ľubovoľný `.sh` v tom priečinku, ktorý má medzi prvými 40 riadkami:
+**A new launcher** = any `.sh` in that folder that has among its first 40 lines:
 ```bash
-# cc-launcher: name=MôjProjekt; color=#7AA2F7; description=krátky popis
+# cc-launcher: name=MyProject; color=#7AA2F7; description=short description
 ```
-Bez tohto riadku sa skript v appke neukáže, takže pomocné skripty zostanú skryté.
+Without this line the script does not show in the app, so helper scripts stay hidden.
 
 ---
 
-## Pokračovanie po zatvorení alebo páde
+## Continuing after closing or a crash
 
-- Taby, skupiny, témy, šablóny a nastavenia sa ukladajú priebežne (do pol sekundy).
-- Konverzáciu si Claude Code zapisuje sám po každej správe.
-- Po otvorení appky sa taby obnovia. Kliknutím na tab sa spustí `claude --resume <id>`
-  a konverzácia pokračuje aj s históriou.
-- Stratí sa len rozpísaný neodoslaný text a práve bežiaca odpoveď.
-- Vypína sa to v Nastavenia → Všeobecné → „Po reštarte obnoviť konverzácie“.
-- Záchrana mimo appky: v priečinku projektu `claude --resume` (pozor, beží pod
-  hlavným účtom).
+- Tabs, groups, themes, templates and settings are saved continuously (within half a second).
+- Claude Code writes the conversation itself after every message.
+- When the app opens, tabs are restored. Clicking a tab runs `claude --resume <id>`
+  and the conversation continues with its history.
+- Only text being typed and not yet sent, and the reply in progress, are lost.
+- Turn this off in Settings → General → “Restore conversations after restart”.
+- Rescue outside the app: in the project folder `claude --resume` (note: it runs under
+  the main account).
 
 ---
 
-## Ovládanie
+## Controls
 
-| čo robí | macOS | Linux |
+| action | macOS | Linux |
 |---|---|---|
-| nový tab | Cmd+T | Ctrl+Shift+T |
-| zavrieť tab (opýta sa, ak beží) | Cmd+W | Ctrl+Shift+W |
-| prepnúť tab | Cmd+1 … 9 | Alt+1 … 9 |
-| väčšie / menšie / pôvodné písmo | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
-| kopírovať výber | Cmd+C | Cmd+C alebo Ctrl+Shift+C |
-| vložiť (obrázok zo schránky ide rovno do Claude) | Cmd+V | Cmd+V alebo Ctrl+Shift+V |
-| nový riadok v správe | Shift+Enter | Shift+Enter |
-| ukončiť (opýta sa, ak bežia sessiony) | Cmd+Q | Ctrl+Shift+Q |
-| vložiť cestu k súboru | pretiahnuť súbor do okna | pretiahnuť súbor do okna |
+| new tab | Cmd+T | Ctrl+Shift+T |
+| close tab (asks if running) | Cmd+W | Ctrl+Shift+W |
+| switch tab | Cmd+1 … 9 | Alt+1 … 9 |
+| larger / smaller / original font | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| copy selection | Cmd+C | Cmd+C or Ctrl+Shift+C |
+| paste (a clipboard image goes straight to Claude) | Cmd+V | Cmd+V or Ctrl+Shift+V |
+| new line in message | Shift+Enter | Shift+Enter |
+| quit (asks if sessions are running) | Cmd+Q | Ctrl+Shift+Q |
+| insert file path | drag a file into the window | drag a file into the window |
 
-- **Témy terminálu:** Nastavenia → Vzhľad. 7 vstavaných; „Duplikovať“ → vlastná téma
-  s editorom všetkých farieb, písma, výšky riadku a kurzora. Export/import ako JSON.
-- **Šablóny promptov:** Nastavenia → Šablóny. „Vložiť“ dá text do políčka,
-  „Odoslať“ ho rovno pošle. Zobrazujú sa ako čipy pod terminálom.
-- **Taby:** dvojklik = premenovať, pravý klik = farba / skupina / zavrieť,
-  ťahaním sa mení poradie.
-
----
-
-## Remote z mobilu (telefón)
-
-Z telefónu vidíš **presne tie taby, ktoré sú na Macu**, a ktorýkoľvek otvoríš ako plnohodnotný
-terminál — píšeš, potvrdzuješ povolenia, spúšťaš zastavené session (pokračujú v konverzácii
-cez `--resume`) a zakladáš nové (Claude alebo čistý terminál).
-
-- Ide to **len cez tvoj Tailscale** — appka má vlastný server na `127.0.0.1`, zvonku ho
-  sprístupní `tailscale serve` s HTTPS certifikátom. Žiadny cloud, žiadny wrapper.
-  V Tailscale admin konzole raz treba zapnúť **HTTPS Certificates** aj **Serve**
-  (Nastavenia → Remote ukážu, ak niečo chýba, a dajú priamy odkaz).
-- **Spárovanie je jednorazové a bez QR:** telefón otvorí URL, na Macu vyskočí dialóg
-  s 6-miestnym kódom, povolíš (a PINom, ak ho máš). Ďalšie otvorenia sú okamžité.
-- Server beží od spustenia appky, appka sa spúšťa po prihlásení a na napájaní nenechá Mac
-  zaspať — takže to funguje aj vtedy, keď si Remote pred odchodom nestihneš zapnúť.
-
-**Ako začať:** Nastavenia → **Remote (mobil)**. Tam je URL, stav Tailscale, povolené loginy
-a zoznam schválených telefónov. Podrobný návod (admin konzola Tailscale, Android nastavenia,
-inštalácia PWA) je priamo v tej sekcii a v [`docs/spec.md`](docs/spec.md) → „Remote z mobilu“.
+- **Terminal themes:** Settings → Appearance. 7 built-in; “Duplicate” → a custom theme
+  with an editor for all colours, fonts, line height and cursor. Export/import as JSON.
+- **Prompt templates:** Settings → Templates. “Insert” puts the text into the input field,
+  “Send” sends it right away. They show as chips below the terminal.
+- **Tabs:** double-click = rename, right-click = colour / group / close,
+  drag to reorder.
 
 ---
 
-## Aktualizácia
+## Remote from a phone
 
-Appky z GitHub releasu (Linux `.deb`, Mac z `macos-latest`) sa aktualizujú samy cez lištu
-**Aktualizovať**, vrátane klonov na Macu. Ručne, pri builde zo zdrojového kódu:
+From your phone you see **exactly the tabs that are on the Mac**, and you can open any of them
+as a full terminal — type, confirm permissions, start stopped sessions (they continue the
+conversation via `--resume`) and create new ones (Claude or a plain terminal).
+
+- It goes **only through your Tailscale** — the app has its own server on `127.0.0.1`, exposed
+  to the outside by `tailscale serve` with an HTTPS certificate. No cloud, no wrapper.
+  In the Tailscale admin console you need to enable **HTTPS Certificates** and **Serve**
+  once (Settings → Remote show if something is missing and give a direct link).
+- **Pairing is one-time and QR-free:** the phone opens the URL, a dialog with a 6-digit code
+  pops up on the Mac, you approve it (and enter the PIN, if you have one). Later openings are
+  instant.
+- The server runs from app launch, the app starts at login and keeps the Mac from sleeping
+  while on power — so it works even if you didn't get to enable Remote before leaving.
+
+**Getting started:** Settings → **Remote (phone)**. There you'll find the URL, Tailscale status,
+allowed logins and the list of approved phones. A detailed guide (Tailscale admin console,
+Android settings, PWA install) is in that section and in [`docs/spec.md`](docs/spec.md) → “Remote from a phone”.
+
+---
+
+## Updating
+
+Apps from the GitHub release (Linux `.deb`, Mac from `macos-latest`) update themselves through
+the **Update** bar, including clones on the Mac. Manually, when building from source:
 
 ```bash
 cd ~/Documents/GitHub/wanderhub-cc
 git pull
 npm install
-npm run release        # prepíše /Applications/WanderHUB CC.app
+npm run release        # replaces /Applications/WanderHUB CC.app
 ```
 
-**Klony sa samy neaktualizujú.** Sú to kópie appky z chvíle, keď vznikli.
-**Nevytváraj ich nanovo**: nový klon dostane nové ID a prišiel by o prihlásenie, PIN aj taby.
-Namiesto toho do nich skopíruj nový spustiteľný súbor (profil, meno aj ikona ostanú):
+**Clones do not update themselves.** They are copies of the app from the moment they were created.
+**Do not create them anew**: a new clone gets a new ID and would lose its login, PIN and tabs.
+Instead, copy the new executable into them (profile, name and icon stay):
 
 ```bash
 for app in /Applications/CC\ *.app; do
@@ -340,89 +375,91 @@ for app in /Applications/CC\ *.app; do
 done
 ```
 
-Hlavnú appku aj klony pred tým zatvor (`npm run release` maže a prepisuje
-`/Applications/WanderHUB CC.app`). Po aktualizácii sa macOS môže raz opýtať na prístup ku
-Keychainu („wanderhub-cc“): daj **Vždy povoliť**. Appka je podpísaná len lokálne
-(ad-hoc), takže každý nový build vyzerá pre Keychain ako iná appka.
+Close the main app and the clones beforehand (`npm run release` deletes and replaces
+`/Applications/WanderHUB CC.app`). After an update macOS may ask once for Keychain access
+(“wanderhub-cc”): choose **Always Allow**. The app is signed only locally (ad-hoc), so every
+new build looks like a different app to the Keychain.
 
-**Linux:** appka ponúkne aktualizáciu sama, ručne sú to tie isté príkazy ako pri inštalácii.
-Klony sú len spúšťače nainštalovanej appky, takže sa aktualizujú s ňou.
-
----
-
-## Kde sú dáta
-
-```
-~/Library/Application Support/com.wanderhub.cc/profiles/<id-profilu>/
-  state.json      taby, skupiny, témy, šablóny, nastavenia
-  .secure.json    hash PINu a režim účtu (práva 0600)
-  claude/         samostatný priečinok Claude Code (režim Vlastné predplatné / API)
-  claude-deepseek/  samostatný priečinok Claude Code (režim DeepSeek)
-  claude-grok/    samostatný priečinok Claude Code (režim Grok)
-  paste/          obrázky zo schránky (záložná cesta)
-```
-
-- Hlavná appka má profil `main`. ID klonu je v `CC <meno>.app/Contents/Resources/profile.json`.
-- API kľúč: Keychain, položka `wanderhub-cc` / `<id-profilu>-api-key`, DeepSeek
-  `<id-profilu>-deepseek-key`, Grok `<id-profilu>-grok-key`.
-- **Linux:** to isté v `~/.local/share/com.wanderhub.cc/profiles/<id-profilu>/` (tam je aj
-  `profile.json` a `icon.png` klonu). Spúšťače klonov sú v
-  `~/.local/share/applications/wanderhub-cc-*.desktop`, API kľúč v GNOME Keyring.
-
-### Odinštalovanie
-
-1. Zmaž appky z `/Applications` (`WanderHUB CC.app`, `CC *.app`).
-2. Voliteľne zmaž aj dáta: `~/Library/Application Support/com.wanderhub.cc/`.
-   Tým sa zmažú aj prihlásenia klonov. `~/.claude` hlavného účtu ostane nedotknuté.
+**Linux:** the app offers the update itself; manually it is the same commands as during
+installation. Clones are only launchers of the installed app, so they update with it.
 
 ---
 
-## Riešenie problémov
+## Where the data is
 
-| problém | čo s tým |
+```
+~/Library/Application Support/com.wanderhub.cc/profiles/<profile-id>/
+  state.json      tabs, groups, themes, templates, settings
+  .secure.json    PIN hash and account mode (mode 0600)
+  claude/         separate Claude Code folder (Own subscription / API mode)
+  claude-deepseek/  separate Claude Code folder (DeepSeek mode)
+  claude-grok/    separate Claude Code folder (Grok mode)
+  claude-openuncensored/  separate Claude Code folder (OpenUncensored mode)
+  paste/          clipboard images (fallback path)
+```
+
+- The main app has the `main` profile. A clone's ID is in `CC <name>.app/Contents/Resources/profile.json`.
+- API key: Keychain, item `wanderhub-cc` / `<profile-id>-api-key`, DeepSeek
+  `<profile-id>-deepseek-key`, Grok `<profile-id>-grok-key`, OpenUncensored
+  `<profile-id>-openuncensored-key`.
+- **Linux:** the same in `~/.local/share/com.wanderhub.cc/profiles/<profile-id>/` (there are
+  also the clone's `profile.json` and `icon.png`). Clone launchers are in
+  `~/.local/share/applications/wanderhub-cc-*.desktop`, the API key is in the GNOME Keyring.
+
+### Uninstalling
+
+1. Delete the apps from `/Applications` (`WanderHUB CC.app`, `CC *.app`).
+2. Optionally also delete the data: `~/Library/Application Support/com.wanderhub.cc/`.
+   This also deletes the clones' logins. The main account's `~/.claude` stays untouched.
+
+---
+
+## Troubleshooting
+
+| problem | what to do |
 |---|---|
-| Tab hneď skončí „Session skončila“ | `zsh -l -c 'claude --version'` v termináli: ak nefunguje, `claude` nie je v PATH login shellu |
-| Cmd+V nevloží obrázok | nahlás to. Záložné riešenie (uloženie do súboru a vloženie cesty) je pripravené v `src/components/claude/pasteImage.js` |
-| Klon sa prihlásil zlým účtom | v klone „Odhlásiť“, v prehliadači sa prepni na správny účet a „Prihlásiť sa“ znova |
-| Zabudnutý PIN | zmaž `.secure.json` daného profilu. PIN sa nastaví nanovo; režim treba zvoliť znova, prihlásenie ostane |
-| „Klonovať sa dá len z nainštalovanej appky“ | klonuj z `/Applications/WanderHUB CC.app`, nie z `npm run tauri dev` |
+| Tab ends immediately with “Session ended” | `zsh -l -c 'claude --version'` in a terminal: if that doesn't work, `claude` is not in the login shell's PATH |
+| Cmd+V doesn't insert an image | report it. A fallback (save to a file and paste the path) is ready in `src/components/claude/pasteImage.js` |
+| A clone signed in with the wrong account | in the clone click “Sign out”, switch the browser to the right account and “Sign in” again |
+| Forgotten PIN | delete `.secure.json` of that profile. The PIN is set up again; the mode has to be chosen again, the login stays |
+| “Cloning works only from an installed app” | clone from `/Applications/WanderHUB CC.app`, not from `npm run tauri dev` |
 
 ---
 
-## Vývoj
+## Development
 
 ```bash
-npm run tauri dev                               # vývoj s oknom (profil main)
-npx vite build                                  # kontrola frontendu
-cd src-tauri && cargo test                      # unit testy backendu
-cd src-tauri && cargo run --example smoke       # spustí claude --version cez PTY
+npm run tauri dev                               # development with a window (main profile)
+npx vite build                                  # frontend check
+cd src-tauri && cargo test                      # backend unit tests
+cd src-tauri && cargo run --example smoke       # runs claude --version through PTY
 ```
 
 ```
 src/
-  api.js, store.js            Tauri príkazy a stav appky
-  terminal/                   témy a továreň na xterm
-  components/claude/          taby, terminál, šablóny, drag & drop
-  components/settings/        vzhľad, šablóny, všeobecné, účet (PIN)
+  api.js, store.js            Tauri commands and app state
+  terminal/                   themes and the xterm factory
+  components/claude/          tabs, terminal, templates, drag & drop
+  components/settings/        appearance, templates, general, account (PIN)
 src-tauri/src/
-  pty.rs, shell.rs            spúšťanie claude v PTY
-  account.rs, secure.rs       režimy účtu, symlinky, PIN, Keychain
-  profile.rs, clone.rs        profil appky a klonovanie .app
+  pty.rs, shell.rs            launching claude in a PTY
+  account.rs, secure.rs       account modes, symlinks, PIN, Keychain
+  profile.rs, clone.rs        app profile and .app cloning
 ```
 
-Konvencie: komentáre a UI po slovensky, identifikátory anglicky, žiadne CDN.
-Viac v [`CLAUDE.md`](CLAUDE.md).
+Conventions: comments and UI in Slovak, identifiers in English, no CDN.
+More in [`CLAUDE.md`](CLAUDE.md).
 
-**Platformy:** macOS a Linux (Ubuntu/GNOME). Kód je oddelený cez
-`#[cfg(target_os = "macos")]` / `#[cfg(target_os = "linux")]` a `src/platform.js`,
-viď sekciu „Platformy“ v spec. Linux build: `npm run build:linux` (na Ubuntu s
-balíčkami zo `.github/workflows/linux.yml`) alebo GitHub Actions.
+**Platforms:** macOS and Linux (Ubuntu/GNOME). Code is separated via
+`#[cfg(target_os = "macos")]` / `#[cfg(target_os = "linux")]` and `src/platform.js`,
+see the “Platforms” section in the spec. Linux build: `npm run build:linux` (on Ubuntu with
+the packages from `.github/workflows/linux.yml`) or GitHub Actions.
 
 ---
 
-## Používanie účtov
+## Account usage
 
-Appka spúšťa oficiálne Claude Code CLI a každý účet sa prihlasuje sám za seba.
-Je určená na osobné použitie s vlastnými účtami. Podľa podmienok Anthropic sa
-prístup k účtu nesmie zdieľať s inými ľuďmi a ďalší účet nesmie slúžiť ako náhrada
-zablokovaného účtu.
+The app runs the official Claude Code CLI and each account signs in for itself.
+It is intended for personal use with your own accounts. Under Anthropic's terms, access to
+an account must not be shared with other people, and another account must not serve as a
+replacement for a blocked account.
