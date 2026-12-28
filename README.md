@@ -261,39 +261,6 @@ rates. OpenUncensored is a router — it exposes an Anthropic-compatible API at
 
 ---
 
-## Project launchers (KOMPAS, chobotniciari, LAMAON, universal…)
-
-A tab can run **your launcher script** from the
-[`claudecode-setup`](https://github.com/marossollar-108/claudecode-setup) repo (`terminal/`)
-instead of a bare Claude Code. The script does everything itself as in a normal terminal:
-`git pull`, colour palette, prompt with deploy policy, `--effort max`, autocompact, hooking up
-to the last conversation (`~/.cc-continue.sh`) and a project-selection menu.
-
-- **New tab → “Launcher”** → pick a card (KOMPAS, chobotniciari, LAMAON, universal, basic),
-  optionally add **arguments** (e.g. `teatro-cinema` or `ocean lamatax` for
-  universal, `nova` for a new conversation in KOMPAS).
-- A launcher tab has **▸** next to its name. Right-click → “Edit arguments…”.
-- The scripts are **shared between macOS and Linux** (paths via `$HOME`, PATH per system).
-  A script change only needs to be made once in `claudecode-setup` and `git pull`ed on the
-  other machine.
-- They run under the app's account. In a clone with its own subscription the script therefore
-  uses its login.
-- Scripts folder: **Settings → General → “Launchers folder”**
-  (default `~/Documents/GitHub/claudecode-setup/terminal`; “Check” shows what it found).
-
-**On Linux**, first clone the repo with the scripts:
-```bash
-git clone git@github.com:marossollar-108/claudecode-setup.git ~/Documents/GitHub/claudecode-setup
-```
-
-**A new launcher** = any `.sh` in that folder that has among its first 40 lines:
-```bash
-# cc-launcher: name=MyProject; color=#7AA2F7; description=short description
-```
-Without this line the script does not show in the app, so helper scripts stay hidden.
-
----
-
 ## Continuing after closing or a crash
 
 - Tabs, groups, themes, templates and settings are saved continuously (within half a second).
